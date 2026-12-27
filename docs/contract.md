@@ -28,6 +28,43 @@ produces `MODEL001` and incomplete coverage. An absent required file produces
 Checks use metadata. They do not decode binary payloads, execute shaders, resolve
 outfit members or predict which choices draw the same result in game.
 
+## Runtime snapshots
+
+By default, a folder check covers portable rules and any supplied target.
+To include resolved behavior, pass a trusted JSON snapshot with `--facts` or
+give `Checker::with_facts` an [Evidence](../crates/native/src/runtime.rs) value.
+The report records the accepted snapshot’s `runtime` identifier.
+
+Create schema 1 with `Evidence::new` using the exact description and export
+text, before any internal remapping. Supply the runtime build used for
+`--target` if both are present. Regenerate after a game, build, profile,
+observation or asset change. The fingerprint detects changes to the two text
+records only. Keep snapshots local. They can contain source names, paths and
+compiler messages.
+
+| Evidence | Checks |
+| --- | --- |
+| `plan` | `SWITCH001–004` for unused, inert, equivalent or undeclared controls and `DRAW001–003` for unreachable draws and sheets |
+| `observed` | `OBSERVED001` for unreadable records, obsolete mesh or component ranges and mixed builds |
+| `pulls` | `PULL001` for missing or separated pieces and compiler refusals from a matching bake |
+| `textures` | `TEXTURE001` when a game lookup has zero or multiple matches |
+
+Supply empty collections for a known empty inventory. Omit an unavailable
+section to mark its checks incomplete. A stale snapshot contributes no
+findings. Invalid schema or malformed assignments are input errors.
+
+A [plan](../crates/native/src/plan.rs) lists complete switch positions, including
+secondary assignments. Supply output functions for every relevant channel.
+Call `Plan::sample` with the host’s resolved draws and sheets before serialization.
+A pair requires equal draws and sheets, including opacity, and equivalent
+outputs for passes, layers and other channels outside the sample. Two
+branches may issue the same draw. Unknown variable domains cannot prove that a draw is dead.
+
+Hosts with a native reader can use [decoded::Check](../crates/native/src/decoded/check.rs)
+directly. The in-process adapter also consumes host-specific compiler, object,
+face, outfit and merge data. These checks require the host and are outside
+the four replay sections.
+
 ## Asset access
 
 `Checker::check` confines paths to the mod. A part texture starts in its mesh

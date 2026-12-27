@@ -36,7 +36,7 @@ that supports 32. The base mesh has its own budget.
 | ---: | --- |
 | 0 | All applicable checks completed without errors. |
 | 1 | An error, or any warning with `--strict`. |
-| 2 | Invalid arguments, invalid target or a failure to run the check. |
+| 2 | Invalid arguments, invalid input settings or a failure to run the check. |
 | 3 | Some checks lacked evidence. See the skipped checks. |
 
 Use `--json` for a machine-readable report. Errors take precedence over skipped
@@ -48,6 +48,14 @@ assets with its neighbors, choose the smallest directory that contains them all.
 
 ```sh
 audition check mods/collection/outfit --library-root mods/collection --json
+```
+
+A launcher can supply a [runtime snapshot](docs/contract.md#runtime-snapshots)
+to check switch behavior, draw conditions and game records. Use a snapshot from
+the same mod and runtime build.
+
+```sh
+audition check path/to/mod --facts snapshot.json --json
 ```
 
 ## Use the Rust library

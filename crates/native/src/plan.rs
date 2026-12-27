@@ -182,6 +182,13 @@ fn pair(motion: &Motion, s: &Switch, states: &[usize]) -> Option<(usize, usize)>
     let channels: Vec<_> = motion
         .channels
         .iter()
+        // Two branches can issue the exact same draw, including opacity.
+        // Branch identity alone is irrelevant once its entire guard is fixed.
+        .filter(|c| {
+            c.kinds.len() != 1
+                || !c.kinds.contains(&crate::motion::Output::Run)
+                || c.reads.tests(|v| !mine.contains(&fold(v)))
+        })
         .filter(|c| c.reads.tests(|v| mine.contains(&fold(v))))
         .collect();
     let mut first = HashMap::new();

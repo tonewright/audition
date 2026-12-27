@@ -14,6 +14,8 @@ pub struct Channel {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Output {
+    /// Branch identity only. The sample contains its resolved ordered draw.
+    Run,
     Geometry,
     Colour,
     Textures,

@@ -6,10 +6,10 @@ starts from a folder. Each rule has one implementation.
 | Owner | Input | Responsibility |
 | --- | --- | --- |
 | [Stave](https://github.com/tonewright/stave) | Description and export text | Syntax, typed records, names, controls, conditions and source spans |
-| [audition-native](../crates/native/src/lib.rs) | Resolved values | File lengths, index widths, mesh folders, piece selectors, shape names and control conflicts |
-| [audition](../src/lib.rs) | A snapshot and optional target | Resolve ownership and paths, gather evidence, apply checks and group findings |
+| [audition-native](../crates/native/src/lib.rs) | Resolved values | Decoded checks, switch behavior, draw reachability and runtime diagnostics |
+| [audition](../src/lib.rs) | Files, optional target and runtime facts | Resolve ownership and paths, gather evidence, apply checks and group findings |
 | [audition-cli](../cli/src/main.rs) | Command line | Select inputs, render a report and set exit status |
-| Host | Game data and runtime state | Resolve game-specific names, layouts, capacity and draw behavior |
+| Host | Game data and runtime state | Supply game lookups, compiler results, layouts, capacity and resolved output functions |
 
 ## Adding a check
 

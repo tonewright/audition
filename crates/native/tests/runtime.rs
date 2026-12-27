@@ -222,4 +222,9 @@ fn a_sample_cannot_override_a_distinct_channel_or_a_shape_drive() {
         kinds: [Output::Textures].into(),
     });
     assert!(p.analyze().findings.is_empty());
+
+    p.motion.channels[0].kinds = [Output::Run].into();
+    assert_eq!(p.analyze().findings[0].code(), "SWITCH003");
+    p.motion.channels[0].kinds.insert(Output::Geometry);
+    assert!(p.analyze().findings.is_empty());
 }
