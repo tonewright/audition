@@ -1,0 +1,222 @@
+// SPDX-FileCopyrightText: 2026 stringwright
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Preflight for hosts that already own a native reader, typed game data and I/O.
+mod names;
+mod report;
+mod unread;
+mod words;
+pub use names::doubted;
+pub use report::{Found, Host, KeptOff, Report};
+pub use words::foreign;
+
+use crate::runtime::{Evidence, Issue};
+use stave_intent::Intent;
+use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
+
+pub fn passed<H: Host>(intent: &Intent<'_>, line: impl Fn(usize) -> usize) -> Vec<Report<H>> {
+    let mut out = unread::of(intent.tree.source(), intent, &line);
+    out.extend(words::ahead(intent, line));
+    out
+}
+
+/// The first condition variable that has no producer in this plan.
+pub fn unbound<'a>(
+    writes: impl Iterator<Item = &'a str>,
+    reads: impl Iterator<Item = &'a str>,
+    external: &str,
+) -> Option<&'a str> {
+    let held: BTreeSet<_> = writes.map(str::to_ascii_lowercase).collect();
+    reads
+        .into_iter()
+        .find(|v| *v != external && !held.contains(&v.to_ascii_lowercase()))
+}
+
+pub fn finish<H: Host>(mut out: Vec<Report<H>>) -> Vec<Report<H>> {
+    out.sort_by_key(|r| r.line);
+    let mut seen = BTreeSet::new();
+    let mut last = None;
+    out.retain(|r| {
+        if last != Some(r.line) {
+            seen.clear();
+            last = Some(r.line)
+        }
+        seen.insert(r.found.to_string())
+    });
+    out
+}
+
+pub fn runtime<H: Host>(
+    intent: &Intent<'_>,
+    facts: &Evidence,
+    lints: bool,
+    line: impl Fn(usize) -> usize,
+) -> Vec<Report<H>> {
+    let review = facts.review(&facts.fingerprint, lints);
+    let mut out = Vec::new();
+    for (section, why) in review.skipped {
+        out.push(Report {
+            line: 1,
+            found: Found::Unresolved {
+                what: format!("Could not check {section}: {why}"),
+            },
+        });
+    }
+    for issue in review.issues {
+        let line = facts.offset(&issue, intent).map_or(1, &line);
+        let found = match issue {
+            Issue::Plan(f) => Found::Lint(f),
+            Issue::Observed(what) => Found::Levels { what },
+            Issue::Pull { slider, why } => Found::Unpulled { slider, why },
+            Issue::Texture { object, word } => Found::Unworded { word, object },
+        };
+        out.push(Report { line, found });
+    }
+    out
+}
+
+pub fn object<H: Host>(
+    stated: Option<String>,
+    known: impl Fn(&str) -> bool,
+    named: Option<&str>,
+    weapon: impl Fn(&str) -> bool,
+    armed: impl Fn(&str, &str) -> bool,
+) -> Option<Found<H>> {
+    let stated = stated?;
+    if !known(&stated) {
+        return Some(Found::Object { name: stated });
+    }
+    let named = named.filter(|n| *n != stated)?;
+    let armed = armed(&stated, named);
+    if !armed && weapon(named) {
+        return None;
+    }
+    Some(Found::ObjectMoved {
+        stated,
+        named: named.to_string(),
+        armed,
+    })
+}
+
+pub enum FaceKey {
+    Bound,
+    Lacks,
+    Outside,
+    Unmade,
+}
+pub fn expression(
+    key: FaceKey,
+    object: &str,
+    known: bool,
+    tongue: impl FnOnce() -> bool,
+    regions: impl FnOnce() -> Vec<String>,
+) -> Option<KeptOff> {
+    match key {
+        FaceKey::Lacks => Some(KeptOff::Lacking {
+            object: object.to_string(),
+        }),
+        FaceKey::Outside => Some(KeptOff::Regionless { starts: regions() }),
+        FaceKey::Unmade if known && !tongue() => Some(KeptOff::Tongue),
+        _ => None,
+    }
+}
+
+pub fn unheld<'a>(
+    keys: impl Iterator<Item = &'a str>,
+    held: impl Fn(&str) -> bool,
+) -> impl Iterator<Item = &'a str> {
+    keys.collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter(move |key| !held(key))
+}
+
+/// Only a single file supplying both shader stages needs an implicit vertex stage.
+pub fn vertex<'a>(
+    vertex: Option<&'a Path>,
+    pixel: Option<&Path>,
+    error: impl FnOnce(&Path) -> Option<String>,
+) -> Option<(&'a Path, String)> {
+    let file = vertex.filter(|file| Some(*file) == pixel)?;
+    Some((file, error(file)?))
+}
+
+#[derive(Default)]
+pub struct Files(HashMap<String, Option<u64>>);
+pub enum ReadError<R> {
+    Refused(R),
+    Io(std::io::Error),
+}
+impl Files {
+    pub fn inspect<H: Host>(
+        &mut self,
+        path: &str,
+        layout: Option<(u32, u32)>,
+        stat: impl FnOnce() -> Result<Option<u64>, ReadError<H::Refused>>,
+    ) -> Option<Found<H>> {
+        use crate::FileProblem;
+        let size = match self.0.get(path) {
+            Some(Some(n)) => Some(*n),
+            Some(None) => return None,
+            None => {
+                let read = stat();
+                self.0.insert(
+                    path.into(),
+                    read.as_ref().ok().copied().flatten().filter(|n| *n != 0),
+                );
+                match read {
+                    Ok(size) => size,
+                    Err(ReadError::Refused(why)) => {
+                        return Some(Found::Refused {
+                            path: path.into(),
+                            why,
+                        });
+                    }
+                    Err(ReadError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(ReadError::Io(e)) => {
+                        return Some(Found::Unresolved {
+                            what: format!("{path} cannot be checked: {e}"),
+                        });
+                    }
+                }
+            }
+        };
+        Some(match crate::file_problem(size, layout)? {
+            FileProblem::Missing => Found::Missing { path: path.into() },
+            FileProblem::Empty => Found::Empty { path: path.into() },
+            FileProblem::Size {
+                bytes,
+                vertices,
+                stride,
+            } => Found::Size {
+                path: path.into(),
+                bytes,
+                vertices,
+                stride,
+            },
+        })
+    }
+}
+pub fn picture<H: Host>(picture: &str, drawn: &BTreeSet<&str>) -> Option<Found<H>> {
+    (!drawn.contains(picture)).then(||Found::Unresolved{what:format!("no `[render]` draws `{picture}`: a sheet is a file of the mod, or a texture a `[render]` draws `into`")})
+}
+
+pub fn tested(text: &str, name: &str) -> Option<usize> {
+    let (text, name) = (text.to_ascii_lowercase(), name.to_ascii_lowercase());
+    let word = |c: Option<char>| {
+        c.is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '\\' | '$'))
+    };
+    let line = |at: usize| &text[text[..at].rfind('\n').map_or(0, |n| n + 1)..];
+    let hits: Vec<usize> = text
+        .match_indices(&name)
+        .map(|(at, _)| at)
+        .filter(|&at| {
+            !word(text[..at].chars().next_back()) && !word(text[at + name.len()..].chars().next())
+        })
+        .filter(|&at| !line(at).trim_start().starts_with('#'))
+        .collect();
+    hits.iter()
+        .find(|&&at| line(at).trim_start().starts_with("when"))
+        .or(hits.first())
+        .copied()
+}

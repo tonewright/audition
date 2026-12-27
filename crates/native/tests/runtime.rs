@@ -86,7 +86,6 @@ fn host_evidence_must_match() {
         current: Some("new".into()),
         baked: Some("old".into()),
         refusals: vec![("fit".into(), "bad".into())],
-        ..Default::default()
     });
     e.textures = Some(Textures {
         object: "test".into(),
