@@ -34,7 +34,7 @@ def approved(name, source, features):
         return name in CRATES
     for repo, crates in GIT.items():
         if source.startswith(f"git+https://github.com/tonewright/{repo}?rev="):
-            allowed = {"serde"} if name == "key-chord" else set()
+            allowed = {"serde"} if name in {"key-chord", "tacet"} else set()
             return name in crates and set(features) <= allowed
     return False
 

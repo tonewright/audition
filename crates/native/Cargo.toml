@@ -9,5 +9,12 @@ publish = false
 [dependencies]
 stave-intent.workspace = true
 stave-doc.workspace = true
-tacet = { git = "https://github.com/tonewright/tacet", rev = "9f21c6be231d7b249ba30eb8a24cf6a7f127d2e9" }
+tacet = { features = ["serde"], git = "https://github.com/tonewright/tacet", rev = "9f21c6be231d7b249ba30eb8a24cf6a7f127d2e9" }
 stave-piece-names = { git = "https://github.com/tonewright/stave", rev = "7a2653bf1987c2e3174110b3ef293edc44280baf" }
+serde = { version = "1", features = ["derive"] }
+stave-locale = { git = "https://github.com/tonewright/stave", rev = "7a2653bf1987c2e3174110b3ef293edc44280baf" }
+stave-wording = { git = "https://github.com/tonewright/stave", rev = "7a2653bf1987c2e3174110b3ef293edc44280baf" }
+stave-schema = { git = "https://github.com/tonewright/stave", rev = "7a2653bf1987c2e3174110b3ef293edc44280baf" }
+texture-words = { git = "https://github.com/tonewright/lexicon", rev = "e68bb672b3be987ebc1716f772505715d948c92c" }
+blake3 = { version = "1", features = ["pure"] }
+stave-condition = { git = "https://github.com/tonewright/stave", rev = "7a2653bf1987c2e3174110b3ef293edc44280baf" }

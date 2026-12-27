@@ -101,10 +101,17 @@ dependencies = [
 name = "audition-native"
 version = "0.1.0-dev"
 dependencies = [
+ "blake3",
+ "serde",
+ "stave-condition",
  "stave-doc",
  "stave-intent",
+ "stave-locale",
  "stave-piece-names",
+ "stave-schema",
+ "stave-wording",
  "tacet",
+ "texture-words",
 ]
 
 [[package]]
@@ -599,6 +606,7 @@ version = "0.2.1"
 source = "git+https://github.com/tonewright/tacet?rev=9f21c6be231d7b249ba30eb8a24cf6a7f127d2e9#9f21c6be231d7b249ba30eb8a24cf6a7f127d2e9"
 dependencies = [
  "fx-hash",
+ "serde",
  "smallvec",
 ]
 

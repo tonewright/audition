@@ -245,3 +245,19 @@ pub fn selects(name: &str, part: impl FnOnce(&str) -> bool) -> bool {
         Reference::Piece { .. } => false,
     }
 }
+
+pub mod motion;
+pub mod plan;
+
+pub mod runtime;
+/// Digest of the exact UTF-8 bytes of the description and export, in that order.
+/// Does not identify external game data or binary assets.
+pub fn fingerprint(description: &str, export: &str) -> String {
+    let mut hash = blake3::Hasher::new();
+    hash.update(b"audition:input:v1\0");
+    for text in [description, export] {
+        hash.update(&(text.len() as u64).to_le_bytes())
+            .update(text.as_bytes());
+    }
+    hash.finalize().to_string()
+}
