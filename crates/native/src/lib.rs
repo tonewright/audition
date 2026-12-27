@@ -1,0 +1,179 @@
+#![forbid(unsafe_code)]
+//! Shared rules for hosts that already resolved a native description.
+//! These functions accept typed evidence. Callers own file access and presentation.
+use stave_doc::Id;
+use stave_intent::Intent;
+use std::collections::{BTreeMap, BTreeSet};
+use tacet::Condition;
+
+/// Select the most specific declared folder containing a position buffer.
+pub fn mesh_folder<'a>(position: &str, folders: &'a [String]) -> &'a str {
+    folders
+        .iter()
+        .map(String::as_str)
+        .filter(|f| {
+            position
+                .strip_prefix(f)
+                .is_some_and(|tail| tail.starts_with(['/', '\\']))
+        })
+        .max_by_key(|f| f.len())
+        .unwrap_or_default()
+}
+
+/// Missing shape names in switch choices and slider drives, once per name
+/// at the earliest value offset. Expression keys use another namespace.
+pub fn missing_shapes<'a>(
+    it: &Intent<'_>,
+    names: impl IntoIterator<Item = &'a str>,
+) -> BTreeMap<String, usize> {
+    let held: BTreeSet<_> = names.into_iter().collect();
+    let mut missing = BTreeMap::new();
+    let weighted = it.weighed_keys().map(|id| (it.key(id).into(), id));
+    let driven = it.driven_keys().filter_map(|id| Some((it.string(id)?, id)));
+    for (name, id) in weighted.chain(driven) {
+        if !held.contains(name.as_ref()) {
+            let offset = it.tree.span(id).from as usize;
+            missing
+                .entry(name.into_owned())
+                .and_modify(|first: &mut usize| *first = (*first).min(offset))
+                .or_insert(offset);
+        }
+    }
+    missing
+}
+
+/// Report pieces with two owners of visibility. Supply resolved (piece, option)
+/// pairs in declaration order. The first matching option owns the message.
+pub fn visibility_conflicts<'a, 'b>(
+    it: &'a Intent<'_>,
+    shows: impl IntoIterator<Item = (&'b str, &'b str)>,
+) -> Vec<(&'a stave_intent::Piece, &'b str)> {
+    let mut by = BTreeMap::new();
+    for (piece, option) in shows {
+        by.entry(piece).or_insert(option);
+    }
+    it.pieces
+        .iter()
+        .filter(|p| p.when.is_some())
+        .filter_map(|p| Some((p, *by.get(it.key(p.table))?)))
+        .collect()
+}
+
+/// Width in bytes for supported unsigned index formats.
+pub fn index_width(format: &str) -> Option<u32> {
+    match format.strip_prefix("DXGI_FORMAT_").unwrap_or(format) {
+        "R16_UINT" => Some(2),
+        "R32_UINT" => Some(4),
+        _ => None,
+    }
+}
+
+/// A host can supply a typed stream after resolving its logical path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileProblem {
+    Missing,
+    Empty,
+    Size {
+        bytes: u64,
+        vertices: u32,
+        stride: u32,
+    },
+}
+
+/// Distinguish zero bytes from absence. A vertex count applies only to
+/// vertex streams whose complete layout the caller knows.
+pub fn file_problem(size: Option<u64>, vertices: Option<(u32, u32)>) -> Option<FileProblem> {
+    match size {
+        None => Some(FileProblem::Missing),
+        Some(0) => Some(FileProblem::Empty),
+        Some(bytes) => vertices
+            .filter(|&(n, s)| n != 0 && s != 0 && u64::from(n) * u64::from(s) != bytes)
+            .map(|(vertices, stride)| FileProblem::Size {
+                bytes,
+                vertices,
+                stride,
+            }),
+    }
+}
+
+/// One resolved switch or slider. Hosts choose their own key representation.
+pub struct Shortcut<'a, K> {
+    pub table: Id,
+    pub keys: Vec<K>,
+    pub when: Option<&'a Condition>,
+    pub writes: Vec<&'a str>,
+}
+
+/// A look's table, forward and reverse shortcuts, and activation condition.
+pub type LookKeys<'a, K> = (Id, &'a [K], &'a [K], Option<&'a Condition>);
+
+/// Return (conflicting key, earlier table) pairs. A prior press can change
+/// a variable read by the next look even when the initial conditions are disjoint.
+pub fn shortcut_conflicts<'a, K: Copy + Eq + std::hash::Hash + 'a>(
+    it: &Intent<'_>,
+    controls: impl IntoIterator<Item = Shortcut<'a, K>>,
+    looks: impl IntoIterator<Item = LookKeys<'a, K>>,
+    variable: impl Fn(&str) -> Option<&'a str>,
+) -> Vec<(Id, Id)> {
+    if it.looks.is_empty() {
+        return Vec::new();
+    }
+    let declarations: std::collections::HashMap<_, _> =
+        it.looks.iter().map(|l| (l.table, l)).collect();
+    let mut previous = Vec::new();
+    let mut index: std::collections::HashMap<K, Vec<usize>> = std::collections::HashMap::new();
+    for control in controls {
+        for &key in &control.keys {
+            index.entry(key).or_default().push(previous.len());
+        }
+        previous.push(control);
+    }
+    let mut conflicts = vec![];
+    for (table, forward, back, when) in looks {
+        let Some(stated) = declarations.get(&table) else {
+            continue;
+        };
+        let writes = stated
+            .wears
+            .iter()
+            .filter_map(|&at| variable(it.key(at)))
+            .collect();
+        previous.push(Shortcut {
+            table,
+            keys: vec![],
+            when,
+            writes,
+        });
+        let current = previous.len() - 1;
+        for &at in &stated.stated {
+            let keys = match it.key(at) {
+                "key" => forward,
+                "back" => back,
+                _ => continue,
+            };
+            for &key in keys {
+                let bucket = index.entry(key).or_default();
+                if let Some(first) =
+                    bucket
+                        .iter()
+                        .map(|&i| &previous[i])
+                        .find(|prior| match (prior.when, when) {
+                            (Some(a), Some(b)) => {
+                                a.meets(b)
+                                    || b.variables().iter().any(|name| {
+                                        prior.writes.iter().any(|w| w.eq_ignore_ascii_case(name))
+                                    })
+                            }
+                            _ => true,
+                        })
+                {
+                    conflicts.push((at, first.table));
+                }
+                if bucket.last() != Some(&current) {
+                    bucket.push(current)
+                }
+            }
+        }
+    }
+    conflicts
+}

@@ -3,14 +3,18 @@
 //! A report describes only supported checks. It cannot certify in-game rendering.
 
 mod assets;
+mod catalog;
 mod description;
 mod files;
+pub use audition_native as native;
 mod report;
 mod target;
 
 pub use files::Files;
-pub use report::{Constraint, Counts, Finding, Location, Report, Severity, Skipped, Status};
-pub use target::{MeshFacts, Resolved, Target};
+pub use report::{
+    Category, Constraint, Counts, Finding, Location, Report, Severity, Skipped, Status,
+};
+pub use target::{Form, MeshFacts, Resolved, Target};
 
 use assets::Assets;
 use files::{Disk, MAX_TEXT};
@@ -39,6 +43,15 @@ impl Checker {
     /// Inspect a stable local directory. Does not follow links within it.
     pub fn check(&self, root: impl AsRef<Path>) -> io::Result<Report> {
         self.check_files(&Disk::new(root.as_ref())?)
+    }
+
+    /// Allow a nested mod to refer to textures under an explicitly trusted library.
+    pub fn check_in(
+        &self,
+        root: impl AsRef<Path>,
+        library: impl AsRef<Path>,
+    ) -> io::Result<Report> {
+        self.check_files(&Disk::new(root.as_ref())?.within(library.as_ref())?)
     }
 
     /// Check a launcher-provided snapshot. Failed description reads are operational errors.
@@ -91,7 +104,7 @@ impl Checker {
             out.target = Some(format!("{} / {} / {}", t.game, t.object, t.runtime))
         }
         let mut assets = Assets::new(files);
-        assets.description(&it, &src, &mut out);
+
         target::selectors(&it, &src, target, &mut out);
         let export = match files.text(EXPORT) {
             Ok(bytes) if bytes.len() <= MAX_TEXT => Some(bytes),
@@ -115,15 +128,19 @@ impl Checker {
         };
         let valid = export.as_deref().filter(|bytes| {
             let record = Source::new(EXPORT, bytes);
-            inspect_export(&it, &record, target, &mut assets, &mut out)
+            inspect_export(&it, &src, &record, target, &mut assets, &mut out)
         });
+        if valid.is_none() {
+            assets.description(&it, &src, &catalog::Catalog::partial(&it), &mut out);
+        }
+        assets.emit(&mut out);
         if !it.bones.is_empty() && valid.is_none() {
             out.skip("spring_capacity", "A readable export is required.");
         }
         if it.outfit.is_some() {
             out.skip("outfit", "Members of an outfit are not inspected.");
         }
-        description::check(&it, &src, valid, &mut out);
+        description::check(&it, &src, valid, target, &mut out);
         Ok(out.finish())
     }
 }
@@ -142,6 +159,7 @@ pub fn fingerprint(description: &str, export: &str) -> String {
 
 fn inspect_export(
     it: &Intent<'_>,
+    input: &Source<'_>,
     src: &Source<'_>,
     target: Option<&Target>,
     assets: &mut Assets<'_>,
@@ -186,7 +204,9 @@ fn inspect_export(
             "No exported meshes for the declared mesh settings.",
         );
     }
-    let input = Source::new(DESCRIPTION, it.tree.source());
+    let catalog = catalog::Catalog::read(it, &ex, t);
+    assets.description(it, input, &catalog, out);
+    catalog.check(it, input, out);
     for mesh in &it.meshes {
         let name = it.key(mesh.table);
         if !ex.meshes.iter().any(|m| t.key(m.table) == name) && !ex.meshes.is_empty() {

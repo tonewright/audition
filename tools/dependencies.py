@@ -29,7 +29,7 @@ def approved(name, source, features):
     if any("xxmi" in f.lower() for f in features):
         return False
     if source is None:
-        return name in {"audition", "audition-cli"}
+        return name in {"audition", "audition-cli", "audition-native"}
     if source == "registry+https://github.com/rust-lang/crates.io-index":
         return name in CRATES
     for repo, crates in GIT.items():

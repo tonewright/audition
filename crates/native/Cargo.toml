@@ -1,0 +1,12 @@
+[package]
+name = "audition-native"
+version = "0.1.0-dev"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Native validation rules for hosts with decoded mod data"
+publish = false
+
+[dependencies]
+stave-intent.workspace = true
+stave-doc.workspace = true
+tacet = { git = "https://github.com/tonewright/tacet", rev = "9f21c6be231d7b249ba30eb8a24cf6a7f127d2e9" }

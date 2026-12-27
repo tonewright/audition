@@ -71,16 +71,19 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 name = "audition"
 version = "0.1.0-dev"
 dependencies = [
+ "audition-native",
  "blake3",
  "contained",
  "serde",
  "serde_json",
+ "stave-condition",
  "stave-controls",
  "stave-doc",
  "stave-intent",
  "stave-records",
  "stave-schema",
  "tempfile",
+ "texture-words",
  "toml",
 ]
 
@@ -92,6 +95,15 @@ dependencies = [
  "clap",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "audition-native"
+version = "0.1.0-dev"
+dependencies = [
+ "stave-doc",
+ "stave-intent",
+ "tacet",
 ]
 
 [[package]]
@@ -116,7 +128,7 @@ dependencies = [
 [[package]]
 name = "blake3-digest"
 version = "0.3.1"
-source = "git+https://github.com/tonewright/stave?rev=5223eceb2d8d01ea24a7191d3396e289299eb3bb#5223eceb2d8d01ea24a7191d3396e289299eb3bb"
+source = "git+https://github.com/tonewright/stave?rev=7a2653bf1987c2e3174110b3ef293edc44280baf#7a2653bf1987c2e3174110b3ef293edc44280baf"
 dependencies = [
  "blake3",
 ]
@@ -195,7 +207,7 @@ dependencies = [
 [[package]]
 name = "contained"
 version = "0.3.1"
-source = "git+https://github.com/tonewright/stave?rev=5223eceb2d8d01ea24a7191d3396e289299eb3bb#5223eceb2d8d01ea24a7191d3396e289299eb3bb"
+source = "git+https://github.com/tonewright/stave?rev=7a2653bf1987c2e3174110b3ef293edc44280baf#7a2653bf1987c2e3174110b3ef293edc44280baf"
 dependencies = [
  "unicode-normalization",
 ]
@@ -234,7 +246,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 [[package]]
 name = "file-version"
 version = "0.3.1"
-source = "git+https://github.com/tonewright/stave?rev=5223eceb2d8d01ea24a7191d3396e289299eb3bb#5223eceb2d8d01ea24a7191d3396e289299eb3bb"
+source = "git+https://github.com/tonewright/stave?rev=7a2653bf1987c2e3174110b3ef293edc44280baf#7a2653bf1987c2e3174110b3ef293edc44280baf"
 
 [[package]]
 name = "find-msvc-tools"
@@ -244,8 +256,8 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "fx-hash"
-version = "0.2.0"
-source = "git+https://github.com/tonewright/tacet?rev=4843acbe1b3225cca2bb4a8ad490ec5c792dd27d#4843acbe1b3225cca2bb4a8ad490ec5c792dd27d"
+version = "0.2.1"
+source = "git+https://github.com/tonewright/tacet?rev=9f21c6be231d7b249ba30eb8a24cf6a7f127d2e9#9f21c6be231d7b249ba30eb8a24cf6a7f127d2e9"
 
 [[package]]
 name = "getrandom"
@@ -469,7 +481,7 @@ checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 [[package]]
 name = "stave-condition"
 version = "0.3.1"
-source = "git+https://github.com/tonewright/stave?rev=5223eceb2d8d01ea24a7191d3396e289299eb3bb#5223eceb2d8d01ea24a7191d3396e289299eb3bb"
+source = "git+https://github.com/tonewright/stave?rev=7a2653bf1987c2e3174110b3ef293edc44280baf#7a2653bf1987c2e3174110b3ef293edc44280baf"
 dependencies = [
  "fx-hash",
  "stave-table",
@@ -479,7 +491,7 @@ dependencies = [
 [[package]]
 name = "stave-controls"
 version = "0.3.1"
-source = "git+https://github.com/tonewright/stave?rev=5223eceb2d8d01ea24a7191d3396e289299eb3bb#5223eceb2d8d01ea24a7191d3396e289299eb3bb"
+source = "git+https://github.com/tonewright/stave?rev=7a2653bf1987c2e3174110b3ef293edc44280baf#7a2653bf1987c2e3174110b3ef293edc44280baf"
 dependencies = [
  "fx-hash",
  "key-chord",
@@ -495,7 +507,7 @@ dependencies = [
 [[package]]
 name = "stave-doc"
 version = "0.3.1"
-source = "git+https://github.com/tonewright/stave?rev=5223eceb2d8d01ea24a7191d3396e289299eb3bb#5223eceb2d8d01ea24a7191d3396e289299eb3bb"
+source = "git+https://github.com/tonewright/stave?rev=7a2653bf1987c2e3174110b3ef293edc44280baf#7a2653bf1987c2e3174110b3ef293edc44280baf"
 dependencies = [
  "file-version",
  "fx-hash",
@@ -504,7 +516,7 @@ dependencies = [
 [[package]]
 name = "stave-intent"
 version = "0.3.1"
-source = "git+https://github.com/tonewright/stave?rev=5223eceb2d8d01ea24a7191d3396e289299eb3bb#5223eceb2d8d01ea24a7191d3396e289299eb3bb"
+source = "git+https://github.com/tonewright/stave?rev=7a2653bf1987c2e3174110b3ef293edc44280baf#7a2653bf1987c2e3174110b3ef293edc44280baf"
 dependencies = [
  "fx-hash",
  "stave-condition",
@@ -516,12 +528,12 @@ dependencies = [
 [[package]]
 name = "stave-locale"
 version = "0.3.1"
-source = "git+https://github.com/tonewright/stave?rev=5223eceb2d8d01ea24a7191d3396e289299eb3bb#5223eceb2d8d01ea24a7191d3396e289299eb3bb"
+source = "git+https://github.com/tonewright/stave?rev=7a2653bf1987c2e3174110b3ef293edc44280baf#7a2653bf1987c2e3174110b3ef293edc44280baf"
 
 [[package]]
 name = "stave-records"
 version = "0.3.1"
-source = "git+https://github.com/tonewright/stave?rev=5223eceb2d8d01ea24a7191d3396e289299eb3bb#5223eceb2d8d01ea24a7191d3396e289299eb3bb"
+source = "git+https://github.com/tonewright/stave?rev=7a2653bf1987c2e3174110b3ef293edc44280baf#7a2653bf1987c2e3174110b3ef293edc44280baf"
 dependencies = [
  "contained",
  "file-version",
@@ -531,7 +543,7 @@ dependencies = [
 [[package]]
 name = "stave-schema"
 version = "0.3.1"
-source = "git+https://github.com/tonewright/stave?rev=5223eceb2d8d01ea24a7191d3396e289299eb3bb#5223eceb2d8d01ea24a7191d3396e289299eb3bb"
+source = "git+https://github.com/tonewright/stave?rev=7a2653bf1987c2e3174110b3ef293edc44280baf#7a2653bf1987c2e3174110b3ef293edc44280baf"
 dependencies = [
  "regex",
  "serde_json",
@@ -542,7 +554,7 @@ dependencies = [
 [[package]]
 name = "stave-table"
 version = "0.3.1"
-source = "git+https://github.com/tonewright/stave?rev=5223eceb2d8d01ea24a7191d3396e289299eb3bb#5223eceb2d8d01ea24a7191d3396e289299eb3bb"
+source = "git+https://github.com/tonewright/stave?rev=7a2653bf1987c2e3174110b3ef293edc44280baf#7a2653bf1987c2e3174110b3ef293edc44280baf"
 dependencies = [
  "blake3-digest",
  "file-version",
@@ -552,7 +564,7 @@ dependencies = [
 [[package]]
 name = "stave-wording"
 version = "0.3.1"
-source = "git+https://github.com/tonewright/stave?rev=5223eceb2d8d01ea24a7191d3396e289299eb3bb#5223eceb2d8d01ea24a7191d3396e289299eb3bb"
+source = "git+https://github.com/tonewright/stave?rev=7a2653bf1987c2e3174110b3ef293edc44280baf#7a2653bf1987c2e3174110b3ef293edc44280baf"
 dependencies = [
  "stave-doc",
  "stave-locale",
@@ -577,8 +589,8 @@ dependencies = [
 
 [[package]]
 name = "tacet"
-version = "0.2.0"
-source = "git+https://github.com/tonewright/tacet?rev=4843acbe1b3225cca2bb4a8ad490ec5c792dd27d#4843acbe1b3225cca2bb4a8ad490ec5c792dd27d"
+version = "0.2.1"
+source = "git+https://github.com/tonewright/tacet?rev=9f21c6be231d7b249ba30eb8a24cf6a7f127d2e9#9f21c6be231d7b249ba30eb8a24cf6a7f127d2e9"
 dependencies = [
  "fx-hash",
  "smallvec",

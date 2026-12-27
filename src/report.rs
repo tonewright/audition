@@ -50,6 +50,12 @@ pub enum Severity {
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Finding {
+    pub category: Category,
+    pub library_relative: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub related: Vec<Location>,
     pub location: Location,
     pub code: String,
     pub severity: Severity,
@@ -86,6 +92,14 @@ pub enum Status {
     Failed,
     Incomplete,
     Passed,
+}
+
+/// A warning can affect compatibility or be optional maintenance advice.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum Category {
+    Compatibility,
+    Advice,
 }
 
 /// Immutable result. A pass refers only to the documented rules in this version.
@@ -139,6 +153,10 @@ impl Output {
         message: impl Into<String>,
     ) -> &mut Finding {
         self.findings.push(Finding {
+            category: Category::Compatibility,
+            related: Vec::new(),
+            library_relative: false,
+            path: None,
             location,
             code: code.into(),
             severity,
@@ -147,6 +165,10 @@ impl Output {
             counts: None,
         });
         self.findings.last_mut().unwrap()
+    }
+    pub fn advise(&mut self, location: Location, code: &str, message: impl Into<String>) {
+        self.add(location, code, Severity::Warning, message)
+            .category = Category::Advice;
     }
     pub fn finish(mut self) -> Report {
         self.findings.sort_unstable();

@@ -1,4 +1,6 @@
 use std::{
+    cell::RefCell,
+    collections::HashSet,
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
@@ -10,9 +12,23 @@ use std::{
 pub trait Files {
     fn text(&self, path: &str) -> io::Result<String>;
     fn size(&self, path: &str) -> io::Result<u64>;
+
+    /// Opt in to shared texture references. Return the mod's location relative to a trusted library.
+    fn library_prefix(&self) -> Option<&str> {
+        None
+    }
+
+    /// The input is normalized and library-relative. The host must enforce confinement.
+    fn library_size(&self, _path: &str) -> io::Result<u64> {
+        Err(io::ErrorKind::PermissionDenied.into())
+    }
 }
 
-pub(crate) struct Disk(pub PathBuf);
+pub(crate) struct Disk {
+    root: PathBuf,
+    library: Option<(PathBuf, String)>,
+    directories: RefCell<HashSet<PathBuf>>,
+}
 
 impl Disk {
     pub fn new(root: &Path) -> io::Result<Self> {
@@ -20,14 +36,39 @@ impl Disk {
         if !dir.is_dir() {
             return Err(io::ErrorKind::NotADirectory.into());
         }
-        Ok(Self(dir))
+        Ok(Self {
+            root: dir,
+            library: None,
+            directories: RefCell::default(),
+        })
     }
 
-    fn file(&self, path: &str) -> io::Result<(PathBuf, u64)> {
-        let mut current = self.0.clone();
-        let mut len = 0;
-        for part in path.split('/') {
+    pub fn within(mut self, library: &Path) -> io::Result<Self> {
+        let root = library.canonicalize()?;
+        let relative = self.root.strip_prefix(&root).map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "mod is outside the authorized library",
+            )
+        })?;
+        let prefix = relative
+            .to_str()
+            .ok_or(io::ErrorKind::InvalidInput)?
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        self.library = Some((root, prefix));
+        Ok(self)
+    }
+
+    fn file(&self, root: &Path, path: &str) -> io::Result<(PathBuf, u64)> {
+        let mut current = root.to_path_buf();
+        let mut parts = path.split('/').peekable();
+        while let Some(part) = parts.next() {
             current.push(part);
+            let last = parts.peek().is_none();
+            if !last && self.directories.borrow().contains(&current) {
+                continue;
+            }
+
             let meta = fs::symlink_metadata(&current)?;
             #[cfg(windows)]
             let link = std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0;
@@ -39,25 +80,37 @@ impl Disk {
                     "links inside a mod are unsupported",
                 ));
             }
-            if !meta.is_dir() && !meta.is_file() {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "expected a regular file",
-                ));
+            if last {
+                if !meta.is_file() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "expected a regular file",
+                    ));
+                }
+                return Ok((current, meta.len()));
             }
-            len = meta.len();
+            if !meta.is_dir() {
+                return Err(io::ErrorKind::NotADirectory.into());
+            }
+            self.directories.borrow_mut().insert(current.clone());
         }
-        if !current.is_file() {
-            return Err(io::ErrorKind::IsADirectory.into());
-        }
-        Ok((current, len))
+        Err(io::ErrorKind::InvalidInput.into())
     }
 }
-
 pub(crate) const MAX_TEXT: usize = 16 * 1024 * 1024;
 impl Files for Disk {
+    fn library_prefix(&self) -> Option<&str> {
+        self.library.as_ref().map(|(_, prefix)| prefix.as_str())
+    }
+    fn library_size(&self, path: &str) -> io::Result<u64> {
+        let (root, _) = self
+            .library
+            .as_ref()
+            .ok_or(io::ErrorKind::PermissionDenied)?;
+        self.file(root, path).map(|(_, size)| size)
+    }
     fn text(&self, path: &str) -> io::Result<String> {
-        let (file, _) = self.file(path)?;
+        let (file, _) = self.file(&self.root, path)?;
         let mut text = String::new();
         fs::File::open(file)?
             .take((MAX_TEXT + 1) as u64)
@@ -71,7 +124,7 @@ impl Files for Disk {
         Ok(text)
     }
     fn size(&self, path: &str) -> io::Result<u64> {
-        self.file(path).map(|(_, size)| size)
+        self.file(&self.root, path).map(|(_, size)| size)
     }
 }
 

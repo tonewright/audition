@@ -18,11 +18,21 @@ pub struct Target {
     pub game: String,
     pub object: String,
     pub runtime: String,
+    pub figures: Option<Vec<String>>,
+    #[serde(default)]
+    pub forms: Vec<Form>,
     pub selectors: Option<BTreeSet<String>>,
     pub spring_limit: Option<u32>,
     #[serde(default)]
     pub meshes: BTreeMap<String, MeshFacts>,
     pub resolved: Option<Resolved>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Form {
+    pub id: u32,
+    pub names: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -63,6 +73,24 @@ impl Target {
             .is_some_and(|s| s.iter().any(|v| v.trim().is_empty()))
         {
             return Err("Empty bone selector".into());
+        }
+        let mut unique = BTreeSet::new();
+        let mut ids = BTreeSet::new();
+        if self.figures.is_none() && !self.forms.is_empty()
+            || self
+                .figures
+                .iter()
+                .flatten()
+                .chain(self.forms.iter().flat_map(|f| &f.names))
+                .any(|n| n.trim().is_empty() || !unique.insert(n.to_ascii_lowercase()))
+            || self
+                .forms
+                .iter()
+                .any(|f| f.names.is_empty() || !ids.insert(f.id))
+        {
+            return Err(
+                "Supply unique, nonempty figure and form names and unique form IDs.".into(),
+            );
         }
         for (mesh, facts) in &self.meshes {
             if mesh.trim().is_empty()

@@ -8,16 +8,23 @@ description = "Read-only mod validation for authors, launchers and CI"
 publish = false
 
 [workspace]
-members = ["cli"]
+members = ["cli", "crates/native"]
 resolver = "3"
 
+[workspace.dependencies]
+stave-intent = { git = "https://github.com/tonewright/stave", rev = "7a2653bf1987c2e3174110b3ef293edc44280baf" }
+stave-doc = { git = "https://github.com/tonewright/stave", rev = "7a2653bf1987c2e3174110b3ef293edc44280baf" }
+
 [dependencies]
-contained = { git = "https://github.com/tonewright/stave", rev = "5223eceb2d8d01ea24a7191d3396e289299eb3bb" }
-stave-intent = { git = "https://github.com/tonewright/stave", rev = "5223eceb2d8d01ea24a7191d3396e289299eb3bb" }
-stave-schema = { git = "https://github.com/tonewright/stave", rev = "5223eceb2d8d01ea24a7191d3396e289299eb3bb" }
-stave-doc = { git = "https://github.com/tonewright/stave", rev = "5223eceb2d8d01ea24a7191d3396e289299eb3bb" }
-stave-controls = { git = "https://github.com/tonewright/stave", rev = "5223eceb2d8d01ea24a7191d3396e289299eb3bb" }
-stave-records = { git = "https://github.com/tonewright/stave", rev = "5223eceb2d8d01ea24a7191d3396e289299eb3bb" }
+audition-native = { path = "crates/native" }
+texture-words = { git = "https://github.com/tonewright/lexicon", rev = "e68bb672b3be987ebc1716f772505715d948c92c" }
+stave-condition = { git = "https://github.com/tonewright/stave", rev = "7a2653bf1987c2e3174110b3ef293edc44280baf" }
+contained = { git = "https://github.com/tonewright/stave", rev = "7a2653bf1987c2e3174110b3ef293edc44280baf" }
+stave-intent.workspace = true
+stave-schema = { git = "https://github.com/tonewright/stave", rev = "7a2653bf1987c2e3174110b3ef293edc44280baf" }
+stave-doc.workspace = true
+stave-controls = { git = "https://github.com/tonewright/stave", rev = "7a2653bf1987c2e3174110b3ef293edc44280baf" }
+stave-records = { git = "https://github.com/tonewright/stave", rev = "7a2653bf1987c2e3174110b3ef293edc44280baf" }
 serde = { version = "1", features = ["derive"] }
 blake3 = { version = "1", features = ["pure"] }
 toml = "1"

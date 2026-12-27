@@ -20,7 +20,13 @@ fn expectation(expected: &Expected) -> String {
     }
 }
 
-pub(crate) fn check(it: &Intent<'_>, src: &Source<'_>, export: Option<&str>, out: &mut Output) {
+pub(crate) fn check(
+    it: &Intent<'_>,
+    src: &Source<'_>,
+    export: Option<&str>,
+    target: Option<&crate::Target>,
+    out: &mut Output,
+) {
     if it
         .id
         .and_then(|id| it.string(id))
@@ -34,7 +40,65 @@ pub(crate) fn check(it: &Intent<'_>, src: &Source<'_>, export: Option<&str>, out
             "No usable mod id. Have the launcher assign one before activation.",
         );
     }
-    for item in Author::read(it, &Given::default(), export).findings() {
+    let given = target
+        .and_then(|t| {
+            Some(
+                Given::default().figured(
+                    t.figures.clone()?,
+                    t.forms
+                        .iter()
+                        .map(|f| stave_condition::figure::FormNames {
+                            id: f.id,
+                            names: f.names.clone(),
+                            ..Default::default()
+                        })
+                        .collect(),
+                ),
+            )
+        })
+        .unwrap_or_default();
+    let view = Author::read(it, &given, export);
+    let controls = view.controls();
+    let switches = controls.switches.iter().map(|s| crate::native::Shortcut {
+        table: s.table,
+        keys: s
+            .binding
+            .forward
+            .iter()
+            .chain(&s.binding.back)
+            .copied()
+            .collect(),
+        when: s.when.as_ref(),
+        writes: vec![s.variable.as_str()],
+    });
+    let sliders = controls.sliders.iter().filter_map(|s| {
+        Some(crate::native::Shortcut {
+            table: s.table?,
+            keys: s.key.into_iter().chain(s.back).collect(),
+            when: None,
+            writes: vec![],
+        })
+    });
+    let looks = controls.looks.iter().map(|l| {
+        (
+            l.table,
+            &l.binding.forward[..],
+            &l.binding.back[..],
+            l.when.as_ref(),
+        )
+    });
+    let conflicts = crate::native::shortcut_conflicts(it, switches.chain(sliders), looks, |name| {
+        controls.switch_called(name).map(|s| s.variable.as_str())
+    });
+    for (id, other) in conflicts {
+        out.add(
+            src.at(it.tree.span(id)),
+            "BIND001",
+            Warning,
+            format!("Shortcut already taken by [{}].", it.tree.dotted(other)),
+        );
+    }
+    for item in view.findings().iter().chain(view.audit().iter()) {
         let at = src.at(item.span);
         let text = &src.text[at.start..at.end];
         let (code, severity, message) = match &item.issue {
@@ -60,7 +124,7 @@ pub(crate) fn check(it: &Intent<'_>, src: &Source<'_>, export: Option<&str>, out
             ),
             Issue::Drape(why) => ("DESC004", Error, why.clone()),
             Issue::UnusedCondition => ("CTRL002", Warning, format!("Unused condition {text:?}.")),
-            Issue::UnusedMaterial => ("REF001", Warning, format!("Unused material {text:?}.")),
+            Issue::UnusedMaterial => ("REF001", Warning, format!("Unused material {text}.")),
             Issue::CircularMaterial => (
                 "REF002",
                 Error,
@@ -82,6 +146,20 @@ pub(crate) fn check(it: &Intent<'_>, src: &Source<'_>, export: Option<&str>, out
                 continue;
             }
         };
-        out.add(at, code, severity, message).suggestion = item.suggestion.clone();
+        let negated = matches!(
+            item.issue,
+            Issue::Control(stave_controls::Wrong::NegatedFigure)
+                | Issue::Condition(stave_controls::Wrong::NegatedFigure)
+        );
+        let f = out.add(
+            at,
+            if negated { "FIGURE001" } else { code },
+            severity,
+            message,
+        );
+        if matches!(item.issue, Issue::UnusedCondition | Issue::UnusedMaterial) || negated {
+            f.category = crate::Category::Advice;
+        }
+        f.suggestion = item.suggestion.clone();
     }
 }

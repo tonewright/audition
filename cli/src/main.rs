@@ -23,6 +23,9 @@ enum Command {
         /// Optional TOML file of game and runtime facts
         #[arg(long)]
         target: Option<PathBuf>,
+        /// Allow shared textures under this trusted directory, which must contain the mod
+        #[arg(long)]
+        library_root: Option<PathBuf>,
         /// Write a versioned report to standard output
         #[arg(long)]
         json: bool,
@@ -40,9 +43,23 @@ fn human(out: &mut impl Write, report: &Report) -> io::Result<()> {
         let at = &f.location;
         writeln!(
             out,
-            "{}:{}:{}  {:?} {}  {}",
-            at.file, at.line, at.column, f.severity, f.code, f.message
+            "{}:{}:{}  {} {}  {}",
+            at.file,
+            at.line,
+            at.column,
+            if f.category == audition::Category::Advice {
+                "Advice"
+            } else if f.severity == Severity::Error {
+                "Error"
+            } else {
+                "Warning"
+            },
+            f.code,
+            f.message
         )?;
+        for also in &f.related {
+            writeln!(out, "  Also {}:{}:{}", also.file, also.line, also.column)?;
+        }
         if let Some(s) = &f.suggestion {
             writeln!(out, "  Suggested spelling {s:?}")?
         }
@@ -68,6 +85,7 @@ fn run() -> Result<u8, String> {
     let Command::Check {
         root,
         target,
+        library_root,
         json,
         strict,
     } = Cli::parse().command;
@@ -77,9 +95,11 @@ fn run() -> Result<u8, String> {
             .map_err(|e| format!("Cannot read {} ({e})", file.display()))?;
         checker = checker.with_target(Target::from_toml(&text)?)?;
     }
-    let report = checker
-        .check(&root)
-        .map_err(|e| format!("Cannot check {} ({e})", root.display()))?;
+    let report = match library_root {
+        Some(lib) => checker.check_in(&root, lib),
+        None => checker.check(&root),
+    }
+    .map_err(|e| format!("Cannot check {} ({e})", root.display()))?;
     let mut out = io::stdout().lock();
     if json {
         serde_json::to_writer_pretty(&mut out, &report).map_err(|e| e.to_string())?;
