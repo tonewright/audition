@@ -8,6 +8,8 @@ mod description;
 mod files;
 pub use audition_native as native;
 mod report;
+mod runtime;
+pub use native::runtime::Evidence;
 mod target;
 
 pub use files::Files;
@@ -37,6 +39,7 @@ pub const EXPORT: &str = ".overtone/export.toml";
 #[derive(Default)]
 pub struct Checker {
     target: Option<Target>,
+    facts: Option<Evidence>,
 }
 impl Checker {
     pub fn new() -> Self {
@@ -45,6 +48,12 @@ impl Checker {
     pub fn with_target(mut self, target: Target) -> Result<Self, String> {
         target.validate()?;
         self.target = Some(target);
+        Ok(self)
+    }
+    /// Replay one host snapshot. Review checks both input records before using it.
+    pub fn with_facts(mut self, facts: Evidence) -> Result<Self, String> {
+        facts.validate()?;
+        self.facts = Some(facts);
         Ok(self)
     }
     /// Inspect a stable local directory. Does not follow links within it.
@@ -148,6 +157,9 @@ impl Checker {
             out.skip("outfit", "Members of an outfit are not inspected.");
         }
         description::check(&it, &src, valid, target, files, &mut out);
+        if let Some(facts) = &self.facts {
+            runtime::check(facts, &it, &src, &mut out);
+        }
         Ok(out.finish())
     }
 }

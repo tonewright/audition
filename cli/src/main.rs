@@ -23,6 +23,9 @@ enum Command {
         /// Optional TOML file of game and runtime facts
         #[arg(long)]
         target: Option<PathBuf>,
+        /// JSON snapshot of the resolved plan and runtime evidence for this mod
+        #[arg(long)]
+        facts: Option<PathBuf>,
         /// Allow shared assets under this trusted directory, which must contain the mod
         #[arg(long)]
         library_root: Option<PathBuf>,
@@ -85,6 +88,7 @@ fn run() -> Result<u8, String> {
     let Command::Check {
         root,
         target,
+        facts,
         library_root,
         json,
         strict,
@@ -94,6 +98,14 @@ fn run() -> Result<u8, String> {
         let text = std::fs::read_to_string(&file)
             .map_err(|e| format!("Cannot read {} ({e})", file.display()))?;
         checker = checker.with_target(Target::from_toml(&text)?)?;
+    }
+    if let Some(file) = facts {
+        let bytes =
+            std::fs::read(&file).map_err(|e| format!("Cannot read {} ({e})", file.display()))?;
+        checker = checker.with_facts(
+            serde_json::from_slice(&bytes)
+                .map_err(|e| format!("Invalid facts in {} ({e})", file.display()))?,
+        )?;
     }
     let report = match library_root {
         Some(lib) => checker.check_in(&root, lib),
