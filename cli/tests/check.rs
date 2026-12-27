@@ -1,0 +1,102 @@
+use audition::{Checker, DESCRIPTION, EXPORT};
+use std::{
+    fs,
+    process::{Command, Output},
+};
+use tempfile::{TempDir, tempdir};
+
+fn folder(description: &str) -> TempDir {
+    let dir = tempdir().unwrap();
+    fs::create_dir(dir.path().join(".overtone")).unwrap();
+    fs::write(dir.path().join(DESCRIPTION), description).unwrap();
+    fs::write(dir.path().join(EXPORT), "export=35\n[mesh.main]\n").unwrap();
+    dir
+}
+
+fn cli(root: &TempDir, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_audition"))
+        .arg("check")
+        .arg(root.path())
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn json_is_deterministic_and_matches_library_without_writing() {
+    let dir = folder("format=98\nid='demo'\n[mesh.main]\nmodel='missing.glb'\n");
+    let r = Checker::new().check(dir.path()).unwrap();
+    let first = cli(&dir, &["--json"]);
+    assert_eq!(first.status.code(), Some(1));
+    assert_eq!(first.stdout, cli(&dir, &["--json"]).stdout);
+    let json: serde_json::Value = serde_json::from_slice(&first.stdout).unwrap();
+    assert_eq!(json, serde_json::to_value(r).unwrap());
+    assert_eq!(json["findings"][0]["code"], "FILE001");
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    assert_eq!(
+        fs::read_to_string(dir.path().join(DESCRIPTION)).unwrap(),
+        "format=98\nid='demo'\n[mesh.main]\nmodel='missing.glb'\n"
+    );
+}
+
+#[test]
+fn strict_changes_policy_only() {
+    let dir = folder("format=98\n");
+    let normal = cli(&dir, &["--json"]);
+    let strict = cli(&dir, &["--json", "--strict"]);
+    assert_eq!(normal.status.code(), Some(0));
+    assert_eq!(strict.status.code(), Some(1));
+    assert_eq!(strict.stdout, normal.stdout);
+    assert!(
+        String::from_utf8(cli(&dir, &[]).stdout)
+            .unwrap()
+            .contains("Warning ID001")
+    );
+}
+
+#[test]
+fn incomplete_is_distinct_from_failed_and_operational_errors() {
+    let dir = folder("format=98\nid='demo'\n");
+    fs::remove_file(dir.path().join(EXPORT)).unwrap();
+    let out = cli(&dir, &["--json"]);
+    assert_eq!(out.status.code(), Some(3));
+    assert!(
+        String::from_utf8(out.stdout)
+            .unwrap()
+            .contains("incomplete")
+    );
+    fs::remove_file(dir.path().join(DESCRIPTION)).unwrap();
+    let out = cli(&dir, &["--json"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    assert!(!out.stderr.is_empty());
+}
+
+#[test]
+fn checks_example_with_explicit_target() {
+    let out = Command::new(env!("CARGO_BIN_EXE_audition"))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args([
+            "check",
+            "../examples/two-forms",
+            "--target",
+            "../examples/target.toml",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let text = String::from_utf8(out.stdout).unwrap();
+    for token in ["PHYS001", "BONE001", "BONE003"] {
+        assert!(text.contains(token), "{text}")
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_file_is_never_treated_as_an_asset() {
+    let dir = folder("format=98\nid='demo'\n[mesh.main]\nmodel='nested/model.glb'\n");
+    let outside = tempdir().unwrap();
+    fs::write(outside.path().join("model.glb"), b"data").unwrap();
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("nested")).unwrap();
+    assert_eq!(cli(&dir, &[]).status.code(), Some(3));
+}

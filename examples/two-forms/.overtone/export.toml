@@ -1,0 +1,7 @@
+export = 35
+
+[mesh.base.component.4]
+bones = [0, 1, 2]
+
+[mesh.stage.component.4]
+bones = [0, 1]

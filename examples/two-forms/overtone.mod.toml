@@ -1,0 +1,14 @@
+format = 98
+id = "0123456789abcdef0123456789abcdef"
+game = "sample"
+object = "Dancer"
+
+[mesh.base]
+folder = "Base"
+
+[mesh.stage]
+folder = "Stage"
+
+[bones.Sleeves]
+bones = ["cuff.L", "cuf.R"]
+like = "soft"

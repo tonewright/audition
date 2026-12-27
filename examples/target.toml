@@ -1,0 +1,16 @@
+schema = 1
+game = "sample"
+object = "Dancer"
+runtime = "Example 1.0"
+selectors = ["cuff.L", "cuff.R"]
+spring_limit = 32
+
+[meshes.base.minimum_bones]
+4 = 3
+
+[meshes.stage.minimum_bones]
+4 = 3
+
+[resolved]
+fingerprint = "371907f762e96465a36c8f6c8946964f427736f7721e403c4571c570e7395db9"
+spring_slots = { base = 32, stage = 33 }

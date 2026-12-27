@@ -1,0 +1,27 @@
+[package]
+name = "audition"
+version = "0.1.0-dev"
+edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/tonewright/audition"
+description = "Read-only mod validation for authors, launchers and CI"
+publish = false
+
+[workspace]
+members = ["cli"]
+resolver = "3"
+
+[dependencies]
+contained = { git = "https://github.com/tonewright/stave", rev = "5223eceb2d8d01ea24a7191d3396e289299eb3bb" }
+stave-intent = { git = "https://github.com/tonewright/stave", rev = "5223eceb2d8d01ea24a7191d3396e289299eb3bb" }
+stave-schema = { git = "https://github.com/tonewright/stave", rev = "5223eceb2d8d01ea24a7191d3396e289299eb3bb" }
+stave-doc = { git = "https://github.com/tonewright/stave", rev = "5223eceb2d8d01ea24a7191d3396e289299eb3bb" }
+stave-controls = { git = "https://github.com/tonewright/stave", rev = "5223eceb2d8d01ea24a7191d3396e289299eb3bb" }
+stave-records = { git = "https://github.com/tonewright/stave", rev = "5223eceb2d8d01ea24a7191d3396e289299eb3bb" }
+serde = { version = "1", features = ["derive"] }
+blake3 = { version = "1", features = ["pure"] }
+toml = "1"
+
+[dev-dependencies]
+tempfile = "3"
+serde_json = "1"

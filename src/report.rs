@@ -1,0 +1,171 @@
+use serde::Serialize;
+use stave_doc::Span;
+
+/// File names are relative to the mod. Byte ranges are zero-based, half-open.
+/// Lines and Unicode scalar columns start at one.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Location {
+    pub file: String,
+    pub start: usize,
+    pub end: usize,
+    pub line: usize,
+    pub column: usize,
+}
+
+pub(crate) struct Source<'a> {
+    pub file: &'static str,
+    pub text: &'a str,
+    lines: Vec<usize>,
+}
+impl<'a> Source<'a> {
+    pub fn new(file: &'static str, text: &'a str) -> Self {
+        let lines = std::iter::once(0)
+            .chain(text.match_indices('\n').map(|(i, _)| i + 1))
+            .collect();
+        Self { file, text, lines }
+    }
+    pub fn at(&self, span: Span) -> Location {
+        let start = span.from as usize;
+        let line = self.lines.partition_point(|&n| n <= start);
+        let column = self.text[self.lines[line - 1]..start].chars().count() + 1;
+        Location {
+            file: self.file.into(),
+            start,
+            end: span.to as usize,
+            line,
+            column,
+        }
+    }
+    pub fn beginning(&self) -> Location {
+        self.at(Span::default())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum Severity {
+    Error,
+    Warning,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Finding {
+    pub location: Location,
+    pub code: String,
+    pub severity: Severity,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub counts: Option<Counts>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Counts {
+    pub actual: u64,
+    pub limit: u64,
+    pub constraint: Constraint,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum Constraint {
+    Minimum,
+    Maximum,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Skipped {
+    pub check: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Failed,
+    Incomplete,
+    Passed,
+}
+
+/// Immutable result. A pass refers only to the documented rules in this version.
+#[derive(Debug, Serialize)]
+pub struct Report {
+    schema: u32,
+    version: &'static str,
+    status: Status,
+    target: Option<String>,
+    fingerprint: Option<String>,
+    findings: Vec<Finding>,
+    skipped: Vec<Skipped>,
+}
+impl Report {
+    pub fn status(&self) -> Status {
+        self.status
+    }
+    pub fn findings(&self) -> &[Finding] {
+        &self.findings
+    }
+    pub fn skipped(&self) -> &[Skipped] {
+        &self.skipped
+    }
+    pub fn fingerprint(&self) -> Option<&str> {
+        self.fingerprint.as_deref()
+    }
+    pub fn target(&self) -> Option<&str> {
+        self.target.as_deref()
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Output {
+    pub fingerprint: Option<String>,
+    pub target: Option<String>,
+    findings: Vec<Finding>,
+    skipped: std::collections::BTreeSet<Skipped>,
+}
+impl Output {
+    pub fn skip(&mut self, check: &str, reason: impl Into<String>) {
+        self.skipped.insert(Skipped {
+            check: check.into(),
+            reason: reason.into(),
+        });
+    }
+    pub fn add(
+        &mut self,
+        location: Location,
+        code: &str,
+        severity: Severity,
+        message: impl Into<String>,
+    ) -> &mut Finding {
+        self.findings.push(Finding {
+            location,
+            code: code.into(),
+            severity,
+            message: message.into(),
+            suggestion: None,
+            counts: None,
+        });
+        self.findings.last_mut().unwrap()
+    }
+    pub fn finish(mut self) -> Report {
+        self.findings.sort_unstable();
+        self.findings.dedup();
+        let status = if self.findings.iter().any(|f| f.severity == Severity::Error) {
+            Status::Failed
+        } else if !self.skipped.is_empty() {
+            Status::Incomplete
+        } else {
+            Status::Passed
+        };
+        Report {
+            schema: 1,
+            version: env!("CARGO_PKG_VERSION"),
+            status,
+            target: self.target,
+            fingerprint: self.fingerprint,
+            findings: self.findings,
+            skipped: self.skipped.into_iter().collect(),
+        }
+    }
+}
