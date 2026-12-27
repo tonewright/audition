@@ -11,6 +11,13 @@ mod report;
 mod target;
 
 pub use files::Files;
+pub use stave_condition::figure::FormNames;
+
+/// Names resolved by the host for one snapshot, including any historical form keys.
+pub struct Figures {
+    pub names: Vec<String>,
+    pub forms: Vec<FormNames>,
+}
 pub use report::{
     Category, Constraint, Counts, Finding, Location, Report, Severity, Skipped, Status,
 };
@@ -45,7 +52,7 @@ impl Checker {
         self.check_files(&Disk::new(root.as_ref())?)
     }
 
-    /// Allow a nested mod to refer to textures under an explicitly trusted library.
+    /// Allow a nested mod to refer to assets under an explicitly trusted library.
     pub fn check_in(
         &self,
         root: impl AsRef<Path>,
@@ -140,7 +147,7 @@ impl Checker {
         if it.outfit.is_some() {
             out.skip("outfit", "Members of an outfit are not inspected.");
         }
-        description::check(&it, &src, valid, target, &mut out);
+        description::check(&it, &src, valid, target, files, &mut out);
         Ok(out.finish())
     }
 }
@@ -196,28 +203,9 @@ fn inspect_export(
         out.skip("export", "Cannot rely on a partial export.");
         return false;
     }
-    if ex.meshes.is_empty() && !it.meshes.is_empty() {
-        out.add(
-            src.beginning(),
-            "EXPORT004",
-            Severity::Error,
-            "No exported meshes for the declared mesh settings.",
-        );
-    }
     let catalog = catalog::Catalog::read(it, &ex, t);
     assets.description(it, input, &catalog, out);
     catalog.check(it, input, out);
-    for mesh in &it.meshes {
-        let name = it.key(mesh.table);
-        if !ex.meshes.iter().any(|m| t.key(m.table) == name) && !ex.meshes.is_empty() {
-            out.add(
-                input.at(it.tree.key_span(mesh.table)),
-                "EXPORT005",
-                Severity::Error,
-                format!("Mesh {name:?} is absent from the export."),
-            );
-        }
-    }
     out.fingerprint = Some(fingerprint(it.tree.source(), src.text));
     assets.buffers(&ex, t, src, out);
     target::palettes(&ex, t, src, target, out);

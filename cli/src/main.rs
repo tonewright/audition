@@ -23,7 +23,7 @@ enum Command {
         /// Optional TOML file of game and runtime facts
         #[arg(long)]
         target: Option<PathBuf>,
-        /// Allow shared textures under this trusted directory, which must contain the mod
+        /// Allow shared assets under this trusted directory, which must contain the mod
         #[arg(long)]
         library_root: Option<PathBuf>,
         /// Write a versioned report to standard output

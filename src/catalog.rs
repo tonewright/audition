@@ -8,12 +8,20 @@ use stave_intent::Intent;
 use stave_records::Export;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Clone, Copy)]
+pub(crate) enum Model {
+    Required,
+    Deferred,
+    Unverified,
+}
+
 #[derive(Default)]
 pub(crate) struct Catalog {
     folders: BTreeMap<String, Option<String>>,
     parts: BTreeMap<String, String>,
-    pieces: BTreeMap<String, BTreeSet<String>>,
-    deferred: BTreeSet<(String, String)>,
+    owners: BTreeMap<String, BTreeSet<String>>,
+    pieces: native::Pieces<String>,
+    models: BTreeMap<String, (String, Model)>,
     shapes: BTreeSet<String>,
     shape_incomplete: bool,
     complete: bool,
@@ -42,15 +50,29 @@ impl Catalog {
     }
 
     pub fn read(it: &Intent<'_>, ex: &Export, t: &Tree<'_>) -> Self {
-        let mut c = Self::partial(it);
+        let mut c = Self::default();
+        let declared: BTreeMap<_, _> = it
+            .meshes
+            .iter()
+            .map(|m| (it.key(m.table), stated(it, m.folder)))
+            .collect();
         let folders: Vec<_> = it
             .folders
             .into_iter()
             .flat_map(|id| it.strings(id))
             .map(|s| s.into_owned())
             .collect();
-        let only = ex.only().map(|m| t.key(m.table));
-        let mut aliases: BTreeMap<(String, u32), Vec<String>> = BTreeMap::new();
+        let only = ex.only().map(|m| t.key(m.table)).or_else(|| {
+            let mut candidates = ex
+                .meshes
+                .iter()
+                .filter(|m| m.vertices.is_some())
+                .map(|m| t.key(m.table))
+                .filter(|k| declared.contains_key(k));
+            let one = candidates.next()?;
+            candidates.next().is_none().then_some(one)
+        });
+        let mut aliases: BTreeMap<(String, u32), String> = BTreeMap::new();
         for p in &it.components {
             let name = it.key(p.table);
             let number = match p.replaces {
@@ -62,17 +84,20 @@ impl Catalog {
                 number,
             ) {
                 c.parts.insert(name.into(), key.clone());
-                aliases.entry((key, n)).or_default().push(name.into());
+                aliases
+                    .entry((key, n))
+                    .and_modify(|saved| {
+                        if name < saved.as_str() {
+                            *saved = name.into()
+                        }
+                    })
+                    .or_insert_with(|| name.into());
             }
         }
         c.complete = ex.meshes.iter().any(|m| !m.components.is_empty());
         for m in &ex.meshes {
             let key = t.key(m.table);
-            let explicit = it
-                .meshes
-                .iter()
-                .find(|x| it.key(x.table) == key)
-                .and_then(|x| stated(it, x.folder));
+            let explicit = declared.get(key).cloned().flatten();
             let position = m
                 .buffers
                 .and_then(|id| t.path(id, &["position", "file"]))
@@ -83,16 +108,25 @@ impl Catalog {
             c.folders.insert(key.into(), folder);
             let field = |name| t.get(m.table, name);
             if let Some(model) = field("model").and_then(|id| t.string(id))
-                && field("model_digest")
-                    .and_then(|id| t.string(id))
-                    .is_some_and(|d| d.len() == 32 && d.bytes().all(|b| b.is_ascii_hexdigit()))
+                && model.to_ascii_lowercase().ends_with(".glb")
                 && field("model_stamp").is_none()
                 && field("model_glb").is_none()
                 && m.buffers.is_some_and(|id| {
                     t.get(id, "position").is_some() && t.get(id, "index").is_some()
                 })
             {
-                c.deferred.insert((key.into(), model.into_owned()));
+                let state = match field("model_digest") {
+                    None => Model::Unverified,
+                    Some(id)
+                        if t.string(id).is_some_and(|d| {
+                            d.len() == 32 && d.bytes().all(|b| b.is_ascii_hexdigit())
+                        }) =>
+                    {
+                        Model::Deferred
+                    }
+                    _ => Model::Required,
+                };
+                c.models.insert(key.into(), (model.into_owned(), state));
             }
             if let Some(table) = m.shapekeys {
                 match t
@@ -112,33 +146,33 @@ impl Catalog {
                 }
             }
             for part in &m.components {
-                let mut names = aliases
-                    .remove(&(key.to_owned(), part.number))
-                    .unwrap_or_default();
-                if names.is_empty() && only == Some(key) {
-                    let name = part.number.to_string();
+                let alias = aliases.remove(&(key.to_owned(), part.number)).or_else(|| {
+                    let name = (only == Some(key)).then(|| part.number.to_string())?;
                     c.parts.entry(name.clone()).or_insert_with(|| key.into());
-                    names.push(name);
-                }
-                for name in part.runs.iter().filter_map(|r| t.string(r.piece?)) {
-                    c.pieces
-                        .entry(name.to_string())
-                        .or_default()
-                        .insert(key.into());
-                    for alias in &names {
-                        c.pieces
-                            .entry(format!("{alias}/{name}"))
-                            .or_default()
-                            .insert(key.into());
-                    }
+                    Some(name)
+                });
+                for (i, run) in part.runs.iter().enumerate() {
+                    let name = match run.piece {
+                        Some(id) => match t.string(id) {
+                            Some(s) => s.into_owned(),
+                            None => continue,
+                        },
+                        None if i == 0 => format!("Part {}", part.number),
+                        None => format!("Part {}.{i:03}", part.number),
+                    };
+                    c.pieces.insert(alias.clone(), name.clone());
+                    c.owners.entry(name).or_default().insert(key.into());
                 }
             }
         }
         c
     }
 
-    pub fn deferred(&self, mesh: &str, path: &str) -> bool {
-        self.deferred.contains(&(mesh.into(), path.into()))
+    pub fn model(&self, mesh: &str, path: &str) -> Model {
+        self.models
+            .get(mesh)
+            .filter(|(p, _)| p == path)
+            .map_or(Model::Required, |(_, state)| *state)
     }
 
     pub fn folder(&self, name: &str) -> Option<&str> {
@@ -146,19 +180,23 @@ impl Catalog {
         if let Some(key) = self.parts.get(name) {
             return folder(key);
         }
-        let mut keys = self
-            .pieces
-            .get(name)
-            .map_or_else(
-                || self.folders.keys().collect::<Vec<_>>(),
-                |ks| ks.iter().collect(),
-            )
-            .into_iter();
-        let Some(first) = keys.next() else {
+        let mut keys = self.owners.get(name).into_iter().flatten().chain(
+            self.pieces
+                .qualified(name)
+                .filter_map(|part| self.parts.get(part)),
+        );
+        if let Some(first) = keys.next() {
+            let base = folder(first)?;
+            return keys.all(|key| folder(key) == Some(base)).then_some(base);
+        }
+        if self.complete {
+            return None;
+        }
+        let mut all = self.folders.values();
+        let Some(first) = all.next() else {
             return Some("");
         };
-        let base = folder(first)?;
-        keys.all(|key| folder(key) == Some(base)).then_some(base)
+        all.all(|f| f == first).then_some(first.as_deref()?)
     }
 
     pub fn check(&self, it: &Intent<'_>, src: &Source<'_>, out: &mut Output) {
@@ -186,7 +224,7 @@ impl Catalog {
                 .flat_map(|list| t.children(list))
             {
                 if let Some(name) = it.string(id) {
-                    if self.complete && !self.pieces.contains_key(name.as_ref()) {
+                    if self.complete && !self.pieces.known(name.as_ref()) {
                         out.add(
                             src.at(t.span(id)),
                             "PIECE002",
@@ -201,7 +239,11 @@ impl Catalog {
         for (p, option) in
             native::visibility_conflicts(it, shown.iter().map(|(name, opt)| (name.as_ref(), *opt)))
         {
-            out.advise(src.at(t.key_span(p.table)),"PIECE003",format!("Piece {:?} has a condition and option {option:?} also shows it. Choose one visibility rule.",it.key(p.table)));
+            let name = it.key(p.table);
+            let message = format!(
+                "Piece {name:?} has a condition and option {option:?} also shows it. Choose one visibility rule."
+            );
+            out.advise(src.at(t.key_span(p.table)), "PIECE003", message);
         }
         if !self.complete {
             if !it.pieces.is_empty() || !shown.is_empty() || it.wears().next().is_some() {
@@ -214,11 +256,8 @@ impl Catalog {
         }
         for p in &it.pieces {
             let name = it.key(p.table);
-            if name != "*"
-                && !name
-                    .strip_suffix("/*")
-                    .is_some_and(|part| self.parts.contains_key(part))
-                && !self.pieces.contains_key(name)
+            if !native::selects(name, |part| self.parts.contains_key(part))
+                && !self.pieces.known(name)
             {
                 out.add(
                     src.at(t.key_span(p.table)),
@@ -230,7 +269,7 @@ impl Catalog {
         }
         for id in it.wears() {
             let name = it.key(id);
-            if !self.parts.contains_key(name) && !self.pieces.contains_key(name) {
+            if !self.parts.contains_key(name) && !self.pieces.known(name) {
                 out.add(
                     src.at(t.key_span(id)),
                     "WEAR001",

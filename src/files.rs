@@ -13,7 +13,13 @@ pub trait Files {
     fn text(&self, path: &str) -> io::Result<String>;
     fn size(&self, path: &str) -> io::Result<u64>;
 
-    /// Opt in to shared texture references. Return the mod's location relative to a trusted library.
+    /// Supply the complete vocabulary for this exact snapshot when the host
+    /// resolved the game and object externally. An explicit matching target takes precedence.
+    fn figures(&self) -> Option<crate::Figures> {
+        None
+    }
+
+    /// Opt in to shared asset references. Return the mod's location relative to a trusted library.
     fn library_prefix(&self) -> Option<&str> {
         None
     }

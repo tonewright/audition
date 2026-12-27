@@ -78,6 +78,7 @@ pub struct Counts {
 pub enum Constraint {
     Minimum,
     Maximum,
+    Exact,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq, PartialOrd, Ord)]

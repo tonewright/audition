@@ -1,7 +1,7 @@
 use crate::{
     Files, Location,
     Severity::{Error, Warning},
-    catalog::Catalog,
+    catalog::{Catalog, Model},
     files::resolve,
     native,
     report::{Output, Source},
@@ -21,7 +21,7 @@ struct Entry {
 enum Use {
     Texture,
     Buffer,
-    Model { deferred: bool },
+    Model(Model),
 }
 
 pub(crate) struct Assets<'a> {
@@ -41,12 +41,12 @@ impl<'a> Assets<'a> {
         base: &str,
         name: &str,
         usage: Use,
-        at: Location,
+        at: impl Fn() -> Location,
         out: &mut Output,
     ) -> Option<u64> {
         let local = resolve(base, name).map(|p| (false, p));
         let shared = || {
-            if matches!(usage, Use::Model { .. }) || base.starts_with(['/', '\\']) {
+            if matches!(usage, Use::Model(_)) || base.starts_with(['/', '\\']) {
                 return None;
             }
             let prefix = self.files.library_prefix()?;
@@ -54,7 +54,7 @@ impl<'a> Assets<'a> {
         };
         let Some((library, path)) = local.or_else(shared) else {
             out.add(
-                at,
+                at(),
                 "PATH001",
                 Error,
                 format!("Path {name:?} from {base:?} must stay within the authorized root."),
@@ -84,10 +84,21 @@ impl<'a> Assets<'a> {
                     sites: Vec::new(),
                 }
             });
-        if entry.problem.is_some()
-            && !(entry.size.is_none() && matches!(usage, Use::Model { deferred: true }))
-        {
-            entry.sites.push(at);
+        match (entry.problem, usage) {
+            (Some(native::FileProblem::Missing), Use::Model(Model::Deferred)) => {}
+            (Some(native::FileProblem::Missing), Use::Model(Model::Unverified)) => {
+                out.advise(
+                    at(),
+                    "MODEL001",
+                    format!("Source model {name:?} is absent. Check the original before editing."),
+                );
+                out.skip(
+                    "model",
+                    format!("No evidence that {name:?} can be regenerated."),
+                );
+            }
+            (Some(_), _) => entry.sites.push(at()),
+            _ => {}
         }
         entry.size
     }
@@ -132,8 +143,8 @@ impl<'a> Assets<'a> {
                         format!("Invalid model path {file:?} ({why})."),
                     );
                 } else {
-                    let deferred = catalog.deferred(it.key(mesh.table), &file);
-                    self.inspect("", &file, Use::Model { deferred }, src.at(t.span(id)), out);
+                    let state = catalog.model(it.key(mesh.table), &file);
+                    self.inspect("", &file, Use::Model(state), || src.at(t.span(id)), out);
                 }
             }
             if let Some(id) = mesh.folder
@@ -186,7 +197,7 @@ impl<'a> Assets<'a> {
                     }
                 },
             };
-            self.inspect(base, file, Use::Texture, src.at(t.span(id)), out);
+            self.inspect(base, file, Use::Texture, || src.at(t.span(id)), out);
         };
         for part in &it.components {
             let folder = catalog.folder(it.key(part.table));
@@ -225,8 +236,8 @@ impl<'a> Assets<'a> {
                         );
                         continue;
                     };
-                    let at = src.at(t.span(id));
-                    let size = self.inspect("", &file, Use::Buffer, at.clone(), out);
+                    let at = || src.at(t.span(id));
+                    let size = self.inspect("", &file, Use::Buffer, at, out);
                     let width = t
                         .get(stream, "format")
                         .and_then(|id| t.string(id))
@@ -249,37 +260,95 @@ impl<'a> Assets<'a> {
                             continue;
                         }
                     };
-                    if let Some(size) = size
+                    if Some(table) == mesh.buffers
+                        && key == "position"
+                        && let Some(native::FileProblem::Size {
+                            bytes,
+                            vertices,
+                            stride,
+                        }) = native::file_problem(size, mesh.vertices.map(|n| (n, stride)))
+                    {
+                        let message = format!(
+                            "Position file {file:?} has {bytes} bytes. Expected {vertices} vertices at stride {stride}."
+                        );
+                        out.add(at(), "BUFFER005", Error, message).counts = Some(crate::Counts {
+                            actual: bytes,
+                            limit: u64::from(vertices) * u64::from(stride),
+                            constraint: crate::Constraint::Exact,
+                        });
+                    } else if let Some(size) = size
                         && size % u64::from(stride) != 0
                     {
                         if width.is_some() {
-                            out.add(at,"BUFFER004",Error,format!("Index file {file:?} has {size} bytes, incompatible with {stride}-byte indices."));
+                            let message = format!(
+                                "Index file {file:?} has {size} bytes, incompatible with {stride}-byte indices."
+                            );
+                            out.add(at(), "BUFFER004", Error, message);
                         } else {
-                            out.add(at,"BUFFER003",Warning,format!("Stream {key:?} has {size} bytes. Check padding for {stride}-byte records."));
+                            let message = format!(
+                                "Stream {key:?} has {size} bytes. Check padding for {stride}-byte records."
+                            );
+                            out.add(at(), "BUFFER003", Warning, message);
+                        }
+                    }
+                }
+            }
+            let mut input = |id: Id| {
+                if let Some(name) = t.string(id) {
+                    self.inspect("", &name, Use::Buffer, || src.at(t.span(id)), out);
+                } else {
+                    out.add(
+                        src.at(t.span(id)),
+                        "BUFFER001",
+                        Error,
+                        "Expected an input file name.",
+                    );
+                }
+            };
+            for &(_, row) in &mesh.remaps {
+                for key in ["forward", "reverse"] {
+                    if let Some(id) = t.get(row, key) {
+                        input(id)
+                    }
+                }
+            }
+            for &row in &mesh.resources {
+                if let Some(id) = t.path(row, &["start", "file"]) {
+                    input(id)
+                }
+            }
+            if let Some(shape) = mesh.shapekeys {
+                for key in ["starts", "ids", "deltas"] {
+                    if let Some(id) = t.get(shape, key) {
+                        input(id)
+                    }
+                }
+                if let Some(list) = t.get(shape, "from") {
+                    for id in t.children(list) {
+                        input(id)
+                    }
+                }
+                if let Some(list) = t.get(shape, "recorded") {
+                    for row in t.children(list) {
+                        for key in ["starts", "channels", "deltas"] {
+                            if let Some(id) = t.get(row, key) {
+                                input(id)
+                            }
                         }
                     }
                 }
             }
             for &pass in &mesh.passes {
-                let Some(reads) = t.get(pass, "reads") else {
-                    continue;
-                };
-                if t.shape(reads) != Shape::Table {
-                    out.skip("pass", "Expected named pass reads.");
-                    continue;
-                }
-                for (_, read) in t.entries(reads) {
-                    if let Some(id) = t.get(read, "file") {
-                        if let Some(name) = t.string(id) {
-                            self.inspect("", &name, Use::Buffer, src.at(t.span(id)), out);
-                        } else {
-                            out.add(
-                                src.at(t.span(id)),
-                                "BUFFER001",
-                                Error,
-                                "Expected a file name for the pass input.",
-                            );
+                for key in ["hlsl", "reads"] {
+                    let Some(id) = t.get(pass, key) else { continue };
+                    if t.shape(id) == Shape::Table {
+                        for (_, row) in t.entries(id) {
+                            if let Some(id) = t.get(row, "file") {
+                                input(id)
+                            }
                         }
+                    } else {
+                        input(id)
                     }
                 }
             }

@@ -25,6 +25,7 @@ pub(crate) fn check(
     src: &Source<'_>,
     export: Option<&str>,
     target: Option<&crate::Target>,
+    files: &dyn crate::Files,
     out: &mut Output,
 ) {
     if it
@@ -56,15 +57,25 @@ pub(crate) fn check(
                 ),
             )
         })
+        .or_else(|| {
+            files
+                .figures()
+                .map(|f| Given::default().figured(f.names, f.forms))
+        })
         .unwrap_or_default();
     let view = Author::read(it, &given, export);
     let controls = view.controls();
     for rule in &it.rules {
         let Some(at) = rule.when else { continue };
         let Some(text) = it.string(at) else { continue };
-        let Ok(guard) = stave_condition::read(&text, &controls.words, &controls.named) else {
+        let Ok((guard, doubts)) =
+            stave_condition::read_doubted(&text, &controls.words, &controls.named)
+        else {
             continue;
         };
+        if doubts.negated || !doubts.unknown.is_empty() {
+            continue;
+        }
         let available = controls
             .switches
             .iter()

@@ -74,23 +74,20 @@ impl Target {
         {
             return Err("Empty bone selector".into());
         }
-        let mut unique = BTreeSet::new();
         let mut ids = BTreeSet::new();
+        let unique = |names: &[String]| {
+            let mut seen = BTreeSet::new();
+            names
+                .iter()
+                .all(|n| !n.trim().is_empty() && seen.insert(n.to_ascii_lowercase()))
+        };
         if self.figures.is_none() && !self.forms.is_empty()
-            || self
-                .figures
-                .iter()
-                .flatten()
-                .chain(self.forms.iter().flat_map(|f| &f.names))
-                .any(|n| n.trim().is_empty() || !unique.insert(n.to_ascii_lowercase()))
-            || self
-                .forms
-                .iter()
-                .any(|f| f.names.is_empty() || !ids.insert(f.id))
+            || self.figures.as_ref().is_some_and(|names| !unique(names))
+            || self.forms.iter().any(|f| {
+                f.id > 0x00ff_ffff || f.names.is_empty() || !unique(&f.names) || !ids.insert(f.id)
+            })
         {
-            return Err(
-                "Supply unique, nonempty figure and form names and unique form IDs.".into(),
-            );
+            return Err("Supply unique names in each list and unique 24-bit form IDs.".into());
         }
         for (mesh, facts) in &self.meshes {
             if mesh.trim().is_empty()

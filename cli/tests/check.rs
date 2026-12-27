@@ -100,3 +100,39 @@ fn linked_file_is_never_treated_as_an_asset() {
     std::os::unix::fs::symlink(outside.path(), dir.path().join("nested")).unwrap();
     assert_eq!(cli(&dir, &[]).status.code(), Some(3));
 }
+
+#[test]
+fn shared_assets_need_a_containing_library_and_stay_under_it() {
+    let library = tempdir().unwrap();
+    let root = library.path().join("mod");
+    fs::create_dir_all(root.join(".overtone")).unwrap();
+    fs::write(root.join(EXPORT), "export=35\n[mesh.main]\n").unwrap();
+    fs::write(
+        root.join(DESCRIPTION),
+        "format=98\nid='demo'\n[part.4]\ndiffuse='../shared.dds'",
+    )
+    .unwrap();
+    fs::write(library.path().join("shared.dds"), [1]).unwrap();
+    let run = |boundary: Option<&std::path::Path>| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_audition"));
+        cmd.arg("check").arg(&root);
+        if let Some(dir) = boundary {
+            cmd.arg("--library-root").arg(dir);
+        }
+        cmd.output().unwrap()
+    };
+    assert_eq!(run(None).status.code(), Some(1));
+    assert_eq!(run(Some(library.path())).status.code(), Some(0));
+    let elsewhere = tempdir().unwrap();
+    assert_eq!(run(Some(elsewhere.path())).status.code(), Some(2));
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(elsewhere.path(), library.path().join("link")).unwrap();
+        fs::write(
+            root.join(DESCRIPTION),
+            "format=98\nid='demo'\n[part.4]\ndiffuse='../link/lost.dds'",
+        )
+        .unwrap();
+        assert_eq!(run(Some(library.path())).status.code(), Some(3));
+    }
+}
