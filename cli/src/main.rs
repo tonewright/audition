@@ -42,6 +42,9 @@ fn human(out: &mut impl Write, report: &Report) -> io::Result<()> {
     if let Some(target) = report.target() {
         writeln!(out, "Target {target:?}")?
     }
+    if let Some(runtime) = report.runtime() {
+        writeln!(out, "Runtime {runtime:?}")?
+    }
     for f in report.findings() {
         let at = &f.location;
         writeln!(

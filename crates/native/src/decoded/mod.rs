@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Preflight for hosts that already own a native reader, typed game data and I/O.
+mod check;
+pub use check::{Check, render, rig};
 mod names;
 mod report;
 mod unread;
@@ -47,13 +49,15 @@ pub fn finish<H: Host>(mut out: Vec<Report<H>>) -> Vec<Report<H>> {
     out
 }
 
-pub fn runtime<H: Host>(
+fn runtime<H: Host>(
     intent: &Intent<'_>,
-    facts: &Evidence,
+    export: &str,
+    mut facts: Evidence,
     lints: bool,
+    locations: impl FnOnce(&mut Evidence),
     line: impl Fn(usize) -> usize,
 ) -> Vec<Report<H>> {
-    let review = facts.review(&facts.fingerprint, lints);
+    let review = facts.review(&crate::fingerprint(intent.tree.source(), export), lints);
     let mut out = Vec::new();
     for (section, why) in review.skipped {
         out.push(Report {
@@ -63,8 +67,31 @@ pub fn runtime<H: Host>(
             },
         });
     }
+    if review.issues.iter().any(|issue| {
+        matches!(
+            issue,
+            Issue::Plan(
+                crate::plan::Finding::RunNeverLive { .. }
+                    | crate::plan::Finding::SheetsNeverLive { .. }
+                    | crate::plan::Finding::SheetsOnNothing { .. }
+                    | crate::plan::Finding::ConditionNamesNothing { .. }
+            )
+        )
+    }) {
+        locations(&mut facts);
+    }
     for issue in review.issues {
-        let line = facts.offset(&issue, intent).map_or(1, &line);
+        let offset = facts.offset(&issue, intent).unwrap_or_default();
+        if !intent.tree.source().is_char_boundary(offset) {
+            out.push(Report {
+                line: 1,
+                found: Found::Unresolved {
+                    what: "Invalid runtime source offset.".into(),
+                },
+            });
+            continue;
+        }
+        let line = line(offset);
         let found = match issue {
             Issue::Plan(f) => Found::Lint(f),
             Issue::Observed(what) => Found::Levels { what },

@@ -77,9 +77,22 @@ fn select(d: &Diagram<u32>, position: &Position) -> Diagram<u32> {
 
 /// Compare all positions to the first, leaving every other variable free.
 /// Restrict the difference to the declared domains without enumerating their product.
-fn difference(d: &Diagram<u32>, pos: &[Position], reach: &Reach) -> Diagram<bool> {
+fn difference(
+    d: &Diagram<u32>,
+    pos: &[Position],
+    reach: &Reach,
+    masks: &mut HashMap<Vec<String>, Diagram<bool>>,
+) -> Diagram<bool> {
     let changes = differs(d, pos);
-    changes.and(&reach.over(changes.support()))
+    if changes.constant().is_some() {
+        return changes;
+    }
+    let names = changes.support().into_iter().map(String::from).collect();
+    changes.and(
+        masks
+            .entry(names)
+            .or_insert_with_key(|support| reach.over(support)),
+    )
 }
 
 /// States of other controls where at least two positions produce distinct outputs.
@@ -129,6 +142,7 @@ impl Motion {
             );
         }
         let mut seen = HashSet::new();
+        let mut masks = HashMap::new();
         let mut readings = Vec::new();
         for (index, s) in self.switches.iter().enumerate() {
             if s.detected || !seen.insert(s.variable.to_ascii_lowercase()) {
@@ -152,6 +166,7 @@ impl Motion {
             let mut games = BTreeSet::new();
             let riding = mine.iter().any(|v| self.detected.contains_key(v));
             let mut cache = HashMap::new();
+            let mut deltas = HashSet::new();
             if s.positions.len() > 1 {
                 let affected: BTreeSet<_> = mine
                     .iter()
@@ -169,10 +184,11 @@ impl Motion {
                     };
                     let delta = cache
                         .entry(fixed)
-                        .or_insert_with_key(|f| difference(f, &s.positions, &reach));
+                        .or_insert_with_key(|f| difference(f, &s.positions, &reach, &mut masks));
                     if delta.is_never() {
                         if !self.detected.is_empty() {
-                            let possible = difference(&channel.reads, &s.positions, &reach);
+                            let possible =
+                                difference(&channel.reads, &s.positions, &reach, &mut masks);
                             games.extend(
                                 possible
                                     .support()
@@ -182,14 +198,14 @@ impl Motion {
                             );
                         }
                     } else {
-                        dependencies.extend(
-                            delta
-                                .support()
-                                .into_iter()
-                                .filter(|v| !mine.contains(*v))
-                                .map(String::from),
-                        );
-                        if !when.is_always() {
+                        if !when.is_always() && deltas.insert(delta.clone()) {
+                            dependencies.extend(
+                                delta
+                                    .support()
+                                    .into_iter()
+                                    .filter(|v| !mine.contains(*v))
+                                    .map(String::from),
+                            );
                             when = when.or(delta)
                         }
                         colour_only &= channel.kinds.iter().all(|k| *k == Output::Colour);

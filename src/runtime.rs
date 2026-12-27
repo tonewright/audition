@@ -14,6 +14,9 @@ pub fn check(facts: &Evidence, it: &Intent<'_>, src: &Source<'_>, out: &mut Outp
         return;
     };
     let review = facts.review(fingerprint, true);
+    if facts.fingerprint == *fingerprint {
+        out.runtime = Some(facts.runtime.clone())
+    }
     for (check, reason) in review.skipped {
         out.skip(check, reason)
     }

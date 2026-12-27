@@ -158,7 +158,14 @@ impl Checker {
         }
         description::check(&it, &src, valid, target, files, &mut out);
         if let Some(facts) = &self.facts {
-            runtime::check(facts, &it, &src, &mut out);
+            if target.is_some_and(|t| t.runtime != facts.runtime) {
+                out.skip(
+                    "runtime",
+                    "The target and snapshot name different runtime builds.",
+                );
+            } else {
+                runtime::check(facts, &it, &src, &mut out);
+            }
         }
         Ok(out.finish())
     }

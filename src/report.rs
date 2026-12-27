@@ -110,6 +110,8 @@ pub struct Report {
     version: &'static str,
     status: Status,
     target: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    runtime: Option<String>,
     fingerprint: Option<String>,
     findings: Vec<Finding>,
     skipped: Vec<Skipped>,
@@ -127,6 +129,9 @@ impl Report {
     pub fn fingerprint(&self) -> Option<&str> {
         self.fingerprint.as_deref()
     }
+    pub fn runtime(&self) -> Option<&str> {
+        self.runtime.as_deref()
+    }
     pub fn target(&self) -> Option<&str> {
         self.target.as_deref()
     }
@@ -136,6 +141,7 @@ impl Report {
 pub(crate) struct Output {
     pub fingerprint: Option<String>,
     pub target: Option<String>,
+    pub runtime: Option<String>,
     findings: Vec<Finding>,
     skipped: std::collections::BTreeSet<Skipped>,
 }
@@ -186,6 +192,7 @@ impl Output {
             version: env!("CARGO_PKG_VERSION"),
             status,
             target: self.target,
+            runtime: self.runtime,
             fingerprint: self.fingerprint,
             findings: self.findings,
             skipped: self.skipped.into_iter().collect(),

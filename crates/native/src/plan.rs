@@ -168,7 +168,8 @@ fn pair(states: &[usize]) -> Option<(usize, usize)> {
 
 struct Dependencies {
     read: HashSet<String>,
-    gates: HashMap<String, BTreeSet<String>>,
+    gates: HashMap<String, Vec<usize>>,
+    support: Vec<Vec<String>>,
 }
 
 impl Dependencies {
@@ -180,18 +181,21 @@ impl Dependencies {
                 read.insert(fold(&s.variable));
             }
         }
-        let mut gates: HashMap<String, BTreeSet<String>> = HashMap::new();
+        let mut gates: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut support = Vec::with_capacity(plan.gates.len());
         for g in &plan.gates {
             let vars: Vec<_> = g.condition.variables().into_iter().map(fold).collect();
             for var in &vars {
                 read.insert(var.clone());
-                gates
-                    .entry(var.clone())
-                    .or_default()
-                    .extend(vars.iter().cloned());
+                gates.entry(var.clone()).or_default().push(support.len());
             }
+            support.push(vars);
         }
-        Self { read, gates }
+        Self {
+            read,
+            gates,
+            support,
+        }
     }
 
     fn isolated(&self, s: &Switch) -> bool {
@@ -199,14 +203,13 @@ impl Dependencies {
             return false;
         }
         let owned: HashSet<_> = s.variables.iter().map(|v| fold(v)).collect();
-        let mut touched = false;
-        for names in owned.iter().filter_map(|v| self.gates.get(v)) {
-            touched = true;
-            if !names.iter().all(|v| owned.contains(v)) {
+        let mut touched = HashSet::new();
+        for &i in owned.iter().filter_map(|v| self.gates.get(v)).flatten() {
+            if touched.insert(i) && !self.support[i].iter().all(|v| owned.contains(v)) {
                 return false;
             }
         }
-        touched
+        !touched.is_empty()
     }
 }
 
@@ -220,6 +223,25 @@ impl Plan {
                     .any(|v| v.eq_ignore_ascii_case(&switch.variable))
             {
                 return Err("A switch must list its own variable.".into());
+            }
+            let mut keys = None;
+            for position in &switch.positions {
+                let mut assigned = HashSet::new();
+                if position.is_empty()
+                    || position.iter().any(|(key, _)| !assigned.insert(fold(key)))
+                {
+                    return Err(format!(
+                        "Empty or duplicate assignment in {:?}.",
+                        switch.variable
+                    ));
+                }
+                if keys.as_ref().is_some_and(|first| *first != assigned) {
+                    return Err(format!(
+                        "Inconsistent assignments in {:?}.",
+                        switch.variable
+                    ));
+                }
+                keys = Some(assigned);
             }
             if switch.positions.iter().flatten().any(|(name, value)| {
                 !switch
@@ -298,7 +320,10 @@ impl Plan {
                 continue;
             }
             let variable = s.variable.clone();
-            if !deps.read.contains(&key) {
+            if !s.variables.iter().any(|v| {
+                deps.read.contains(&fold(v)) || self.motion.shader_inputs.contains(&fold(v))
+            }) && s.weights.is_empty()
+            {
                 out.push(Finding::SwitchNamedByNothing { variable });
             } else if s.positions.len() > 1 && inert.contains(&key) {
                 out.push(Finding::SwitchChangesNothing { variable });
@@ -344,6 +369,12 @@ impl Plan {
             for (name, value) in s.positions.iter().flatten() {
                 positions.entry(fold(name)).or_default().insert(*value);
             }
+        }
+        // A position may only be available on startup. A default for an unrelated
+        // variable is still no proof that an external producer cannot change it.
+        for (name, values) in &mut positions {
+            values.extend(self.motion.domains.get(name).into_iter().flatten().copied());
+            values.extend(self.motion.defaults.get(name).copied());
         }
         let reach = Reach::new(
             positions
