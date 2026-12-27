@@ -59,6 +59,34 @@ pub(crate) fn check(
         .unwrap_or_default();
     let view = Author::read(it, &given, export);
     let controls = view.controls();
+    for rule in &it.rules {
+        let Some(at) = rule.when else { continue };
+        let Some(text) = it.string(at) else { continue };
+        let Ok(guard) = stave_condition::read(&text, &controls.words, &controls.named) else {
+            continue;
+        };
+        let available = controls
+            .switches
+            .iter()
+            .map(|s| (s.variable.as_str(), s.when.as_ref(), s.values()));
+        if let Some((index, value)) = crate::native::choice_owner(&guard, available) {
+            let owner = &controls.switches[index];
+            let choice = owner
+                .choices
+                .iter()
+                .find(|c| c.value == value)
+                .map(|c| c.spelled.clone())
+                .unwrap_or_else(|| value.to_string());
+            out.advise(
+                src.at(it.tree.span(at)),
+                "RULE001",
+                format!(
+                    "This rule can be written as {choice}.wear in [option.{}].",
+                    owner.key
+                ),
+            );
+        }
+    }
     let switches = controls.switches.iter().map(|s| crate::native::Shortcut {
         table: s.table,
         keys: s

@@ -177,3 +177,24 @@ pub fn shortcut_conflicts<'a, K: Copy + Eq + std::hash::Hash + 'a>(
     }
     conflicts
 }
+
+/// Find the unconditional switch whose single choice is the entire rule guard.
+/// Pass each switch's variable, guard and available values in declaration order.
+pub fn choice_owner<'a, I: Iterator<Item = i32>>(
+    guard: &Condition,
+    switches: impl IntoIterator<Item = (&'a str, Option<&'a Condition>, I)>,
+) -> Option<(usize, i32)> {
+    let [clause] = guard.clauses() else {
+        return None;
+    };
+    let [term] = clause.as_slice() else {
+        return None;
+    };
+    if term.compare != tacet::Compare::Eq {
+        return None;
+    }
+    let index = switches.into_iter().position(|(name, when, mut values)| {
+        when.is_none() && name == term.variable && values.any(|v| v == term.value)
+    })?;
+    Some((index, term.value))
+}
