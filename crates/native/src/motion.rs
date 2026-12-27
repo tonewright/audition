@@ -32,7 +32,7 @@ pub struct Switch {
     pub detected: bool,
     pub moves: bool,
     pub effects: Vec<String>,
-    pub weights: Vec<Vec<f32>>,
+    pub weights: Vec<Vec<f64>>,
     pub guard_reads: Vec<String>,
     /// Interned visual state per position. Required for isolated position comparisons only.
     pub states: Option<Vec<usize>>,
@@ -78,6 +78,12 @@ fn select(d: &Diagram<u32>, position: &Position) -> Diagram<u32> {
 /// Compare all positions to the first, leaving every other variable free.
 /// Restrict the difference to the declared domains without enumerating their product.
 fn difference(d: &Diagram<u32>, pos: &[Position], reach: &Reach) -> Diagram<bool> {
+    let changes = differs(d, pos);
+    changes.and(&reach.over(changes.support()))
+}
+
+/// States of other controls where at least two positions produce distinct outputs.
+pub fn differs(d: &Diagram<u32>, pos: &[Position]) -> Diagram<bool> {
     let Some((head, others)) = pos.split_first() else {
         return Diagram::never();
     };
@@ -93,7 +99,7 @@ fn difference(d: &Diagram<u32>, pos: &[Position], reach: &Reach) -> Diagram<bool
             }
         }
     }
-    changes.and(&reach.over(changes.support()))
+    changes
 }
 
 impl Motion {

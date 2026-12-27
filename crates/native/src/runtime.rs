@@ -122,7 +122,7 @@ pub struct Evidence {
     pub names: BTreeMap<String, String>,
     /// Byte offsets in the description for source conditions and components.
     #[serde(default)]
-    pub guards: BTreeMap<String, usize>,
+    pub guards: Vec<(tacet::Condition, usize)>,
     #[serde(default)]
     pub parts: BTreeMap<String, BTreeMap<u32, usize>>,
 }
@@ -162,8 +162,76 @@ impl Evidence {
             pulls: None,
             textures: None,
             names: BTreeMap::new(),
-            guards: BTreeMap::new(),
+            guards: Vec::new(),
             parts: BTreeMap::new(),
+        }
+    }
+
+    fn rename(&self, finding: &mut Finding) {
+        match finding {
+            Finding::SwitchNamedByNothing { variable }
+            | Finding::SwitchChangesNothing { variable }
+            | Finding::SwitchPositionsAlike { variable, .. }
+            | Finding::ConditionNamesNothing { variable, .. } => {
+                if let Some(key) = self.names.get(variable) {
+                    variable.clone_from(key)
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Byte offset in the description, if this fact has an author-facing source.
+    pub fn offset(&self, issue: &Issue, intent: &stave_intent::Intent<'_>) -> Option<usize> {
+        let tree = &intent.tree;
+        let literal = |text: &str| {
+            tree.descendants(tree.root())
+                .into_iter()
+                .find(|at| tree.string(*at).as_deref() == Some(text))
+                .map(|at| tree.span(at).from as usize)
+        };
+        match issue {
+            Issue::Plan(f) => match f {
+                Finding::SwitchNamedByNothing { variable }
+                | Finding::SwitchChangesNothing { variable }
+                | Finding::SwitchPositionsAlike { variable, .. } => intent
+                    .options
+                    .iter()
+                    .find(|o| intent.key(o.table).eq_ignore_ascii_case(variable))
+                    .map(|o| tree.key_span(o.table).from as usize),
+                Finding::SheetsOnNothing { mesh, component } => {
+                    self.parts.get(mesh)?.get(component).copied()
+                }
+                Finding::SheetsNeverLive { when, .. }
+                | Finding::RunNeverLive { when, .. }
+                | Finding::ConditionNamesNothing { when, .. } => {
+                    stave_condition::record::read(when)
+                        .ok()
+                        .and_then(|wanted| {
+                            self.guards
+                                .iter()
+                                .filter(|(cond, _)| *cond == wanted)
+                                .map(|(_, offset)| *offset)
+                                .min()
+                        })
+                        .or_else(|| literal(when))
+                }
+            },
+            Issue::Pull { slider, .. } => {
+                let table = intent
+                    .sliders
+                    .iter()
+                    .copied()
+                    .find(|&at| tree.key(at).eq_ignore_ascii_case(slider))?;
+                let pull = tree.get(table, "drives").and_then(|drives| {
+                    tree.children(drives)
+                        .into_iter()
+                        .find_map(|drive| tree.get(drive, "pull"))
+                });
+                Some(tree.span(pull.unwrap_or(table)).from as usize)
+            }
+            Issue::Texture { word, .. } => literal(word),
+            Issue::Observed(_) => None,
         }
     }
 
@@ -204,8 +272,10 @@ impl Evidence {
                         format!("Incomplete visual states for {name:?}."),
                     ));
                 }
-                r.issues
-                    .extend(review.findings.into_iter().map(Issue::Plan));
+                r.issues.extend(review.findings.into_iter().map(|mut f| {
+                    self.rename(&mut f);
+                    Issue::Plan(f)
+                }));
             } else {
                 r.skipped.push(("plan", "No resolved draw plan.".into()))
             }
