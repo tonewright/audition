@@ -329,3 +329,24 @@ fn ambiguous_owner_and_invalid_option_values_do_not_hide_each_other() {
     assert_eq!(count(&r, "WEAR001"), 1);
     assert!(r.skipped().iter().any(|s| s.check == "texture"));
 }
+
+#[test]
+fn a_parent_material_used_only_by_an_unused_child_is_unreachable() {
+    let pair = "[material.base]\nover='own'\n[material.variant]\nlike='base'\n";
+    let r = check(pair, PART);
+    assert_eq!(count(&r, "REF001"), 2, "{r:?}");
+    assert!(r.findings().iter().all(|f| f.category == Category::Advice));
+    let live = check(&format!("{pair}[part.4]\nmaterial='variant'"), PART);
+    assert!(live.findings().is_empty(), "{live:?}");
+}
+
+#[test]
+fn a_negated_figure_in_a_material_parameter_has_its_own_location() {
+    let d = "# host\n[material.glow]\nparams={x2=[{when='Figure is not Ice',value=1.0},{when='Figure is Ice',value=0.5}]}\n[part.4]\nmaterial='glow'";
+    let r = check(d, PART);
+    assert_eq!(count(&r, "FIGURE001"), 1, "{r:?}");
+    let advice = r.findings().iter().find(|f| f.code == "FIGURE001").unwrap();
+    assert_eq!(advice.location.line, 5);
+    assert_eq!(advice.category, Category::Advice);
+    assert_eq!(r.status(), Status::Passed, "{r:?}");
+}
