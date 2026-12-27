@@ -69,7 +69,7 @@ pub struct Reading {
     pub colour_only: bool,
 }
 
-fn select(d: &Diagram<u32>, position: &Position) -> Diagram<u32> {
+pub(crate) fn select(d: &Diagram<u32>, position: &Position) -> Diagram<u32> {
     position
         .iter()
         .fold(d.clone(), |d, (key, value)| d.fixed(key, *value))
@@ -82,8 +82,20 @@ fn difference(
     pos: &[Position],
     reach: &Reach,
     masks: &mut HashMap<Vec<String>, Diagram<bool>>,
+    resets: &BTreeSet<String>,
 ) -> Diagram<bool> {
-    let changes = differs(d, pos);
+    let mut changes = differs(d, pos);
+    // A reset can write the same values at every position. Compare the
+    // independent variables before the write to their values afterwards.
+    if !resets.is_empty()
+        && let Some(first) = pos.first()
+    {
+        let before = first
+            .iter()
+            .filter(|(k, _)| !resets.contains(&k.to_ascii_lowercase()))
+            .fold(d.clone(), |d, (k, v)| d.fixed(k, *v));
+        changes = changes.or(&before.apply(&select(d, first), |a, b| a != b));
+    }
     if changes.constant().is_some() {
         return changes;
     }
@@ -141,6 +153,12 @@ impl Motion {
                     .fold(c.reads.clone(), |d, (k, v)| d.fixed(k, *v)),
             );
         }
+        let controlled: BTreeSet<_> = self
+            .switches
+            .iter()
+            .filter(|s| !s.detected && s.moves)
+            .map(|s| s.variable.to_ascii_lowercase())
+            .collect();
         let mut seen = HashSet::new();
         let mut masks = HashMap::new();
         let mut readings = Vec::new();
@@ -149,6 +167,11 @@ impl Motion {
                 continue;
             }
             let mine: BTreeSet<_> = s.variables.iter().map(|v| v.to_ascii_lowercase()).collect();
+            let resets: BTreeSet<_> = mine
+                .iter()
+                .filter(|v| !v.eq_ignore_ascii_case(&s.variable) && controlled.contains(*v))
+                .cloned()
+                .collect();
             let direct = s.moves
                 && (!s.effects.is_empty()
                     || mine
@@ -167,7 +190,7 @@ impl Motion {
             let riding = mine.iter().any(|v| self.detected.contains_key(v));
             let mut cache = HashMap::new();
             let mut deltas = HashSet::new();
-            if s.positions.len() > 1 {
+            if s.positions.len() > 1 || !resets.is_empty() {
                 let affected: BTreeSet<_> = mine
                     .iter()
                     .flat_map(|v| by_var.get(v).into_iter().flatten().copied())
@@ -182,13 +205,18 @@ impl Motion {
                     } else {
                         standing[i].clone()
                     };
-                    let delta = cache
-                        .entry(fixed)
-                        .or_insert_with_key(|f| difference(f, &s.positions, &reach, &mut masks));
+                    let delta = cache.entry(fixed).or_insert_with_key(|f| {
+                        difference(f, &s.positions, &reach, &mut masks, &resets)
+                    });
                     if delta.is_never() {
                         if !self.detected.is_empty() {
-                            let possible =
-                                difference(&channel.reads, &s.positions, &reach, &mut masks);
+                            let possible = difference(
+                                &channel.reads,
+                                &s.positions,
+                                &reach,
+                                &mut masks,
+                                &resets,
+                            );
                             games.extend(
                                 possible
                                     .support()

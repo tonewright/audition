@@ -151,14 +151,50 @@ fn fold(name: &str) -> String {
     name.to_ascii_lowercase()
 }
 
-fn pair(states: &[usize]) -> Option<(usize, usize)> {
-    if states.iter().all(|v| Some(v) == states.first()) {
+// Host sampling includes concrete buffers and assigned sheets. A match alone
+// cannot prove equivalence for a pass, layer or conditional texture.
+fn pair(motion: &Motion, s: &Switch, states: &[usize]) -> Option<(usize, usize)> {
+    if states.iter().all(|v| Some(v) == states.first())
+        || !s.effects.is_empty()
+        || !s.weights.is_empty()
+        || s.variables
+            .iter()
+            .any(|v| motion.shader_inputs.contains(&fold(v)))
+    {
         return None;
     }
+    let mut counts = HashMap::new();
+    for state in states {
+        *counts.entry(*state).or_insert(0usize) += 1;
+    }
+    if counts.len() == states.len() {
+        return None;
+    }
+    let mine: HashSet<_> = s.variables.iter().map(|v| fold(v)).collect();
+    if motion
+        .switches
+        .iter()
+        .flat_map(|other| &other.guard_reads)
+        .any(|k| mine.contains(&fold(k)))
+    {
+        return None;
+    }
+    let channels: Vec<_> = motion
+        .channels
+        .iter()
+        .filter(|c| c.reads.tests(|v| mine.contains(&fold(v))))
+        .collect();
     let mut first = HashMap::new();
     let mut result = None;
-    for (i, &id) in states.iter().enumerate() {
-        let a = *first.entry(id).or_insert(i);
+    for (i, (&state, pos)) in states.iter().zip(&s.positions).enumerate() {
+        if counts[&state] == 1 {
+            continue;
+        }
+        let outputs: Vec<_> = channels
+            .iter()
+            .map(|c| crate::motion::select(&c.reads, pos))
+            .collect();
+        let a = *first.entry((state, outputs)).or_insert(i);
         if a != i && result.is_none_or(|old| (a + 1, i + 1) < old) {
             result = Some((a + 1, i + 1))
         }
@@ -330,7 +366,7 @@ impl Plan {
             } else if deps.isolated(s) {
                 match &s.states {
                     Some(states) if states.len() == s.positions.len() => {
-                        if let Some((first, second)) = pair(states) {
+                        if let Some((first, second)) = pair(&self.motion, s, states) {
                             out.push(Finding::SwitchPositionsAlike {
                                 variable,
                                 first,

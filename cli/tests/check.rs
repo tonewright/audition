@@ -136,3 +136,48 @@ fn shared_assets_need_a_containing_library_and_stay_under_it() {
         assert_eq!(run(Some(library.path())).status.code(), Some(3));
     }
 }
+
+#[test]
+fn snapshot_is_opt_in_versioned_and_bound_to_both_records() {
+    use audition::{Evidence, native::runtime::*};
+    let text = "format=98\nid='demo'\n";
+    let dir = folder(text);
+    let file = dir.path().join("facts.json");
+    let mut facts = Evidence::new("build-7".into(), text, "export=35\n[mesh.main]\n");
+    facts.plan = Some(Default::default());
+    facts.observed = Some(Observations {
+        builds: [1, 2].into(),
+        ..Default::default()
+    });
+    facts.textures = Some(Textures::default());
+    facts.pulls = Some(Pulls::default());
+    fs::write(&file, serde_json::to_vec(&facts).unwrap()).unwrap();
+    let run = || cli(&dir, &["--json", "--facts", file.to_str().unwrap()]);
+    let parsed = || serde_json::from_slice::<serde_json::Value>(&run().stdout).unwrap();
+    let got = parsed();
+    assert_eq!(got["runtime"], "build-7");
+    assert_eq!(got["findings"][0]["code"], "OBSERVED001");
+    assert_eq!(
+        got,
+        serde_json::to_value(
+            Checker::new()
+                .with_facts(facts.clone())
+                .unwrap()
+                .check(dir.path())
+                .unwrap()
+        )
+        .unwrap()
+    );
+    for key in [DESCRIPTION, EXPORT] {
+        let path = dir.path().join(key);
+        let old = fs::read_to_string(&path).unwrap();
+        fs::write(&path, format!("{old}\n")).unwrap();
+        assert_eq!(run().status.code(), Some(3));
+        assert_eq!(parsed()["skipped"][0]["check"], "runtime");
+        assert_eq!(parsed()["findings"], serde_json::json!([]));
+        fs::write(&path, old).unwrap();
+    }
+    facts.schema = 99;
+    fs::write(&file, serde_json::to_vec(&facts).unwrap()).unwrap();
+    assert_eq!(run().status.code(), Some(2));
+}
