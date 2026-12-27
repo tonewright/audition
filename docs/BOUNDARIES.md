@@ -1,0 +1,28 @@
+# Crate boundaries
+
+A tool that has already resolved a mod can call the same checks as a tool that
+starts from a folder. Each rule has one implementation.
+
+| Owner | Input | Responsibility |
+| --- | --- | --- |
+| [Stave](https://github.com/tonewright/stave) | Description and export text | Syntax, typed records, names, controls, conditions and source spans |
+| [audition-native](../crates/native/src/lib.rs) | Resolved values | File lengths, index widths, mesh folders, piece selectors, shape names and control conflicts |
+| [audition](../src/lib.rs) | A snapshot and optional target | Resolve ownership and paths, gather evidence, apply checks and group findings |
+| [audition-cli](../cli/src/main.rs) | Command line | Select inputs, render a report and set exit status |
+| Host | Game data and runtime state | Resolve game-specific names, layouts, capacity and draw behavior |
+
+## Adding a check
+
+Start with the evidence the rule needs. If a host can already supply it, expose
+a function in `audition-native`. Pass the smallest useful typed value. For example,
+`file_problem` accepts a byte length and an optional vertex layout. It can detect
+an empty file even when the layout is unknown.
+
+Resolve the input once in the library. Attach the finding to the source statement,
+give it a stable code and record any missing evidence. The CLI consumes the report
+without rechecking the mod. An embedding host can use the typed result with its
+own source map and wording.
+
+Keep game tables and asset contents outside the rules. A host that needs to check
+an unsaved edit supplies a coherent snapshot through `Files`. A host that already
+has a resolved draw plan supplies values directly to the shared functions.

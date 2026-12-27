@@ -1,61 +1,83 @@
 # Audition
 
-Read-only preflight checks for **native Overtone mod folders**. A Rust library and a standalone CLI share one checker. Private development preview. No release yet.
+[![Check Audition](https://github.com/tonewright/audition/actions/workflows/check.yml/badge.svg?branch=main&event=push)](https://github.com/tonewright/audition/actions/workflows/check.yml)
+[![License GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 
-## Try it
+Audition checks native Overtone mods before you share or load them. It points to
+missing files, broken references and incompatible settings in the description and
+export. Run it from a terminal or use the same Rust library in an editor or launcher.
 
-Use stable Rust with Cargo and Git. The build uses public dependencies, including [Stave 0.3.1](https://github.com/tonewright/stave/tree/v0.3.1).
+## Check a mod
 
-```sh
-cargo build --release --locked -p audition-cli
-cargo run --locked -p audition-cli -- check examples/two-forms --target examples/target.toml
-```
-
-The example intentionally exits 1. Its stage form has two bone slots where the sample target needs three. The second sleeve selector is misspelled. The target supplies 33 resolved spring slots for that mesh and a limit of 32. The base mesh fits independently. All example data is synthetic.
+Build the CLI from this checkout with Rust and Git.
 
 ```sh
+cargo install --locked --path cli
 audition check path/to/mod
-audition check path/to/mod --target path/to/target.toml --json
-audition check path/to/mod --strict
 ```
+
+Give Audition the folder containing `overtone.mod.toml`. It reads the description,
+the export and file metadata without changing the mod. When several choices use
+a missing texture, the report lists the file once with each place that names it.
+
+To try a broken mod, run the [two-form example](examples/two-forms/overtone.mod.toml).
+
+```sh
+audition check examples/two-forms --target examples/target.toml
+```
+
+The example exits with code 1. One sleeve bone is misspelled. The stage mesh
+lists two bone slots where it needs three and uses 33 spring slots on a target
+that supports 32. The base mesh has its own budget.
+
+## Read the result
 
 | Exit | Meaning |
-| --- | --- |
-| 0 | All applicable supported checks completed without errors. Warnings are allowed by default. |
-| 1 | At least one error, or a warning under `--strict`. Takes precedence over incomplete coverage. |
-| 2 | Invocation, configuration or operational failure. See stderr. |
-| 3 | Incomplete coverage without a policy failure. Inspect `skipped`. |
+| ---: | --- |
+| 0 | All applicable checks completed without errors. |
+| 1 | An error, or any warning with `--strict`. |
+| 2 | Invalid arguments, invalid target or a failure to run the check. |
+| 3 | Some checks lacked evidence. See the skipped checks. |
 
-`--json` writes one report on stdout. Strict mode changes the exit policy only. The report always describes the evidence. A passing result says nothing about checks outside [the current scope](docs/contract.md).
+Use `--json` for a machine-readable report. Errors take precedence over skipped
+checks. `--strict` changes the exit code only. A pass covers the
+[documented checks](docs/contract.md), including the target facts you supplied.
 
-## Embed the library
+By default, assets must stay inside the mod. When a mod intentionally shares
+assets with its neighbors, choose the smallest directory that contains them all.
+
+```sh
+audition check mods/collection/outfit --library-root mods/collection --json
+```
+
+## Use the Rust library
 
 ```rust
-use audition::{Checker, Status};
+use audition::Checker;
 
-fn validate(root: &std::path::Path) -> std::io::Result<()> {
-    let report = Checker::new().check(root)?;
-    for item in report.findings() {
-        println!("{}:{} {} {}", item.location.file, item.location.line,
-                 item.code, item.message);
+fn main() -> std::io::Result<()> {
+    let report = Checker::new().check("path/to/mod")?;
+    for finding in report.findings() {
+        let at = &finding.location;
+        println!("{}:{}  {}  {}", at.file, at.line, finding.code, finding.message);
     }
-    if report.status() == Status::Incomplete {
-        eprintln!("Missing context: {:?}", report.skipped());
+    for skipped in report.skipped() {
+        println!("Skipped {}  {}", skipped.check, skipped.reason);
     }
+    println!("{:?}", report.status());
     Ok(())
 }
 ```
 
-A launcher can pass `Target::from_toml` to `Checker::with_target` or construct the same typed facts in memory. Implement [Files](src/files.rs) to check an immutable editor snapshot or archive view through `check_files`. The checker reads the description and optional export and requests metadata for referenced assets. It never writes into the mod, executes it or launches a game.
+Editors can implement `Files` for a snapshot. Hosts with decoded data can call
+[`audition-native`](crates/native) directly. See the [integration contract](docs/contract.md)
+and [crate boundaries](docs/BOUNDARIES.md).
 
-## Development
+## Contributing
 
-```sh
-python tools/dependencies.py
-cargo test --locked --workspace
-cargo clippy --locked --workspace --all-targets -- -D warnings
-```
+See [Contributing](CONTRIBUTING.md) for the development checks and [Security](SECURITY.md)
+for private reports.
 
-The [dependency policy](AGENTS.md) keeps the entire workspace native-only. Python is used for the development check. Authors need only the compiled executable.
+## License
 
-[Report and target contracts](docs/contract.md) · [Example target](examples/target.toml) · [GPL-3.0-or-later](LICENSE)
+[GPL-3.0-or-later](LICENSE)

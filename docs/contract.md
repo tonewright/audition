@@ -1,46 +1,92 @@
-# Contracts for the development preview
+# Checking a native mod
 
-## Scope
+Audition reads `overtone.mod.toml` format 98 and `.overtone/export.toml` version 35.
+Both are UTF-8 files with a limit of 16 MiB each. A host that migrates older
+descriptions can pass the resulting snapshot through `Checker::check_files`.
 
-Audition reads `overtone.mod.toml` format 98 and optional `.overtone/export.toml` version 35. Unsupported input versions produce a blocking finding. Each text input is limited to 16 MiB. Stave supplies syntax, schema, naming and control semantics. Audition checks the relationship between those files, asset metadata and supplied facts. The CLI reads a target only from an explicit argument.
+## Coverage
 
-| Code | Evidence and action |
+A check can find a compatibility problem, suggest an authoring improvement or
+explain which evidence is missing. Keep skipped checks visible even when the
+same report contains errors.
+
+| Subject | What Audition checks |
 | --- | --- |
-| DESC001–004, FORMAT001 | Repair syntax, schema, field spelling, drape settings or use a checker matching the format. |
-| ID001 | A launcher may assign the missing identity. Confirm that happened before activation. |
-| CTRL001–002, REF001–004 | Check controls, named conditions, meshes and material references. Unused declarations are warnings. |
-| PATH001, FILE001–002 | Check the path, missing file or empty file. Models are relative to the mod root. Direct part textures follow the mesh folder. A leading slash on a texture selects the mod root. Material texture files are mod-relative. |
-| EXPORT001–005 | Unreadable records, malformed blocks, duplicate component numbers or mesh settings without matching exported meshes. Regenerate the export with the owning tool. |
-| BUFFER001–003 | Check the stream's file, positive byte stride and any trailing padding. Uneven division is a warning. |
-| BONE001–003 | Unknown selector, malformed explicit bone list, or explicit list shorter than a supplied minimum for that mesh and component. |
-| PHYS001 | Resolved peak slots for one mesh exceed its runtime budget. Check group activation and expansion. |
-| TARGET001 | The supplied target conflicts with the stated game or object. Find matching facts before interpreting compatibility. |
+| Description | Syntax, version, required fields, spelling, controls, conditions and mod identity |
+| Export | Record structure, mesh and material references, piece names, visibility, wear targets and driven shapes |
+| Files | Declared buffers, sources, textures, wear assignments, pass inputs, resource initializers, remaps and shape data |
+| Layout | Stride, position length when the vertex count is known and alignment of typed 16-bit and 32-bit unsigned indices |
+| Target | Figure and form names, bone selectors, explicit palette lengths and resolved spring capacity |
 
-No automatic repairs. Shared folders can be valid. A zero effect mask can be deliberate. Neither by itself proves an error. File presence and size do not prove a valid texture, GLB or animation. The checker does not simulate rendering, inspect game memory, derive a skeleton, resolve all outfit members, detect controller-specific mask behavior, or predict frame cost. Target-specific tests use supplied evidence only. No game data ships here.
+A model can be built on demand when the export names the same GLB on the same
+mesh, carries a 32-digit hexadecimal model digest and lists position and index
+buffers without a stored model stamp or embedded model. Audition still checks
+those buffers. Without a digest, an otherwise matching absent source model
+produces `MODEL001` and incomplete coverage. An absent required file produces
+`FILE001`. An empty file produces `FILE002`.
 
-## JSON report schema 1
+Checks use metadata. They do not decode binary payloads, execute shaders, resolve
+outfit members or predict which choices draw the same result in game.
 
-Use `schema` to choose a reader. `version` is the library version. `target` is a display label or null. `fingerprint` is null until both native records are readable. The result is sorted by file, byte position and diagnostic details. Skipped reasons are sorted and deduplicated.
+## Asset access
 
-- `status` is `failed` for any error, otherwise `incomplete` for any skipped check, otherwise `passed`.
-- `findings[]` carries a stable code, severity, author-facing message and location. A suggested spelling and numeric counts are optional. Counts carry actual, limit and the direction of comparison.
-- A location has a mod-relative file, zero-based half-open UTF-8 byte offsets, and one-based line and Unicode scalar column. A missing statement may point at the beginning of a file.
-- `skipped[]` identifies the check and why evidence was unavailable. Always show these even if there are also failures. Do not branch on prose.
+`Checker::check` confines paths to the mod. A part texture starts in its mesh
+folder. A leading slash on a texture starts at the mod root. When the description
+omits the folder, the most specific declared folder containing the position
+buffer wins. An unresolved owner can leave the texture check incomplete.
 
-A breaking change to an existing field or diagnostic meaning requires a schema bump or a new code. Readers should tolerate additional fields.
+`Checker::check_in` and `--library-root` allow relative asset references to
+siblings inside an explicitly chosen ancestor. Model paths remain local.
+The disk reader rejects links and reparse points below the selected roots.
+It expects a stable tree during the check.
+
+For unsaved edits or concurrent updates, implement [`Files`](../src/files.rs)
+over an immutable snapshot. The checker requests normalized slash-separated
+paths. Return `NotFound` for absence. Other asset I/O errors leave checks
+incomplete. To authorize shared assets, provide the mod's `library_prefix` and
+enforce the same boundary in `library_size`. A host that resolved the object
+outside the description can supply the complete figure vocabulary in `figures`.
+
+## Report schema 1
+
+`--json` writes one report to standard output. Operational errors go to standard
+error. Use the codes and structured fields for automation. Messages can change.
+
+- `schema` identifies the report format. `version` identifies the checker.
+- `status` is `failed` for any error, otherwise `incomplete` for any skipped
+  check, otherwise `passed`. The CLI applies strict policy separately.
+- `target` identifies an accepted target. `fingerprint` identifies a readable
+  input pair. Either can be null.
+- Each entry in `findings` has a `code`, `category` (`compatibility` or `advice`),
+  `severity` (`error` or `warning`), `message` and `location`. Optional fields
+  include a `suggestion` and `counts` with `actual`, `limit` and a `constraint`
+  of `minimum`, `maximum` or `exact`.
+- A location gives the mod-relative `file`, zero-based half-open UTF-8 byte
+  offsets `start` and `end`, and one-based `line` and Unicode scalar `column`.
+  Equal offsets mark a point. A file problem can include a normalized `path`
+  and additional locations in `related`. The path is mod-relative unless
+  `library_relative` is true.
+- Each entry in `skipped` has a `check` and a `reason`.
+
+Readers should accept additional fields. Changing the meaning of an existing
+field or diagnostic requires a new schema version or diagnostic code.
 
 ## Target schema 1
 
-See [the example](../examples/target.toml). The author or host chooses a trusted target. No target is auto-loaded from a mod. Game and object must match the declarations exactly. Missing identity prevents applying the supplied facts. Runtime labels should identify a specific build and configuration. Unrecognized configuration keys are rejected.
+Pass a trusted [target file](../examples/target.toml) with `--target`.
+The required fields are `schema = 1`, `game`, `object` and `runtime`. Use a specific
+runtime build. Game and object must match the description exactly. Unknown
+configuration fields are rejected. Omit optional facts you cannot establish.
 
-- `selectors` is optional. When supplied it must include **every** accepted spelling, including aliases, region names and side suffixes. Comparison is exact. Omit it if a complete set is unavailable.
-- `meshes.<key>.minimum_bones` maps decimal component numbers to minimum lengths of explicit bone lists. Only use minima valid for this particular mapping. Implicit mappings cannot be judged by a list length.
-- `spring_limit` is the effective per-mesh budget for a runtime with a single set. Omit it for runtimes whose scheduling cannot be described by a scalar.
-- `resolved.spring_slots` maps every exported mesh key to its maximum simultaneous slot count, including descendants, repeated placements and added bones. These values must come from an authoritative host. A count of description names cannot substitute. Partial or stale evidence is skipped.
-- `resolved.fingerprint` comes from `audition::fingerprint` or the report for the exact description and export bytes. The domain prefix is `audition:input:v1` followed by a zero byte. Feed each file in that order as a little-endian u64 length followed by its bytes into BLAKE3. Line endings matter. This detects changes to the text pair only. The host must invalidate evidence on other asset, game, solver or setting changes. A digest cannot establish that the producer's facts are true.
-
-## Extending the checker
-
-Keep parsing in Stave. Put cross-file rules in the library, consume host facts through typed inputs, and emit the same report for every caller. The disk adapter expects a stable directory during a check and rejects links and reparse points below its root. It does not isolate a concurrently changing directory. Launchers with concurrent edits should provide an immutable view through `Files`.
-
-Before a public release, compare with native runtime decisions on representative, authorized mod folders. Include intentional exceptions, stale exports and multi-form examples. Measure false positives, missed failures, skipped checks and large-folder cost separately. Synthetic tests alone cannot establish gameplay compatibility.
+- `figures` lists the object's names in table order. Optional `[[forms]]` rows
+  each contain a unique 24-bit `id` and a nonempty `names` array. A name can
+  belong to both a figure and a form.
+- `selectors` contains every accepted bone spelling, including aliases.
+- `meshes.<key>.minimum_bones` maps decimal component numbers to minimum lengths
+  for explicit bone lists.
+- `spring_limit` is a per-mesh budget. Supply `resolved.spring_slots` for every
+  exported mesh using the peak simultaneous count after expansion.
+- `resolved.fingerprint` must match [`audition::fingerprint`](../src/lib.rs)
+  for the exact description and export bytes. The host must refresh its counts
+  when external assets or runtime settings change. The fingerprint covers only
+  those two text files.

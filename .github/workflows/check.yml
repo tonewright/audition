@@ -1,7 +1,17 @@
-name: Check
-on: [push, pull_request]
+name: Check Audition
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
 permissions:
   contents: read
+
+env:
+  RUSTDOCFLAGS: -D warnings
+
 jobs:
   test:
     strategy:
@@ -9,14 +19,13 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - run: rustup update stable --no-self-update
-      - run: rustup default stable
-      - run: rustup component add clippy rustfmt
+      - run: rustup show active-toolchain
       - run: python tools/dependencies.py
-      - run: rustfmt --edition 2024 --check src/lib.rs cli/src/main.rs tests/native.rs cli/tests/check.rs
+      - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --locked --all-targets -- -D warnings
       - run: cargo test --workspace --locked
+      - run: cargo doc --workspace --locked --no-deps
       - run: cargo build --locked --release -p audition-cli
