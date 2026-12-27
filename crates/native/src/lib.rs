@@ -198,3 +198,50 @@ pub fn choice_owner<'a, I: Iterator<Item = i32>>(
     })?;
     Some((index, term.value))
 }
+
+/// Names in the exported run inventory. A slash can be part of a name,
+/// so try the bare spelling and each possible part qualification.
+pub struct Pieces<N> {
+    bare: std::collections::HashSet<N>,
+    within: std::collections::HashMap<N, std::collections::HashSet<N>>,
+}
+impl<N> Default for Pieces<N> {
+    fn default() -> Self {
+        Self {
+            bare: Default::default(),
+            within: Default::default(),
+        }
+    }
+}
+impl<N: std::borrow::Borrow<str> + std::hash::Hash + Eq + Clone> Pieces<N> {
+    pub fn insert(&mut self, part: Option<N>, name: N) {
+        if let Some(part) = part {
+            self.within.entry(part).or_default().insert(name.clone());
+        }
+        self.bare.insert(name);
+    }
+    pub fn bare(&self, name: &str) -> bool {
+        self.bare.contains(name)
+    }
+    pub fn qualified<'a>(&self, name: &'a str) -> impl Iterator<Item = &'a str> {
+        name.match_indices('/').filter_map(move |(at, _)| {
+            self.within
+                .get(&name[..at])
+                .is_some_and(|group| group.contains(&name[at + 1..]))
+                .then_some(&name[..at])
+        })
+    }
+    pub fn known(&self, name: &str) -> bool {
+        self.bare(name) || self.qualified(name).next().is_some()
+    }
+}
+
+/// Wildcards apply to piece declarations only.
+pub fn selects(name: &str, part: impl FnOnce(&str) -> bool) -> bool {
+    use stave_piece_names::Reference;
+    match Reference::of(name) {
+        Reference::Mod => true,
+        Reference::Part(key) => part(key),
+        Reference::Piece { .. } => false,
+    }
+}

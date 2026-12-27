@@ -103,6 +103,7 @@ version = "0.1.0-dev"
 dependencies = [
  "stave-doc",
  "stave-intent",
+ "stave-piece-names",
  "tacet",
 ]
 
@@ -527,6 +528,11 @@ dependencies = [
 
 [[package]]
 name = "stave-locale"
+version = "0.3.1"
+source = "git+https://github.com/tonewright/stave?rev=7a2653bf1987c2e3174110b3ef293edc44280baf#7a2653bf1987c2e3174110b3ef293edc44280baf"
+
+[[package]]
+name = "stave-piece-names"
 version = "0.3.1"
 source = "git+https://github.com/tonewright/stave?rev=7a2653bf1987c2e3174110b3ef293edc44280baf#7a2653bf1987c2e3174110b3ef293edc44280baf"
 

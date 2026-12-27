@@ -8,7 +8,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 GIT = {
     "stave": set("""
         blake3-digest contained file-version stave-condition stave-controls stave-doc
-        stave-intent stave-locale stave-records stave-schema stave-table stave-wording
+        stave-intent stave-locale stave-piece-names stave-records stave-schema stave-table stave-wording
     """.split()),
     "tacet": {"fx-hash", "tacet"},
     "lexicon": {"key-chord", "texture-words"},
@@ -45,6 +45,18 @@ def main():
     ))
     features = {node["id"]: node["features"] for node in data["resolve"]["nodes"]}
     rejected = []
+    packages = {p["id"]: p["name"] for p in data["packages"]}
+    edges = {node["id"]: node["dependencies"] for node in data["resolve"]["nodes"]}
+    waiting = [id for id, name in packages.items() if name == "audition-native"]
+    seen = set()
+    while waiting:
+        current = waiting.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        if packages[current] == "key-chord":
+            rejected.append("audition-native must remain independent of host keyboard features")
+        waiting.extend(edges[current])
     for package in data["packages"]:
         name, source = package["name"], package["source"]
         enabled = features[package["id"]]
