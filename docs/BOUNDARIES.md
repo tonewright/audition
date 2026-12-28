@@ -18,6 +18,9 @@ a function in `audition-native`. Pass the smallest useful typed value. For examp
 `file_problem` accepts a byte length and an optional vertex layout. It can detect
 an empty file even when the layout is unknown.
 
+Use `native::runtime::Locations` once per review to resolve its findings against
+the matching description. It indexes typed use sites for the requested diagnostics.
+
 Resolve the input once in the library. Attach the finding to the source statement,
 give it a stable code and record any missing evidence. The CLI consumes the report
 without rechecking the mod. An embedding host can use the typed result with its

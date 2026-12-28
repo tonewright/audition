@@ -20,8 +20,9 @@ pub fn check(facts: &Evidence, it: &Intent<'_>, src: &Source<'_>, out: &mut Outp
     for (check, reason) in review.skipped {
         out.skip(check, reason)
     }
+    let sites = crate::native::runtime::Locations::new(facts, it, &review.issues);
     for issue in review.issues {
-        let offset = facts.offset(&issue, it).unwrap_or_default();
+        let offset = sites.offset(&issue).unwrap_or_default();
         let loc = if src.text.is_char_boundary(offset) {
             src.at(stave_doc::Span {
                 from: offset as u32,
@@ -35,6 +36,7 @@ pub fn check(facts: &Evidence, it: &Intent<'_>, src: &Source<'_>, out: &mut Outp
             src.beginning()
         };
         let code = issue.code();
+        let related = sites.related(&issue);
         let msg = match issue {
             Issue::Plan(f) => {
                 out.advise(loc, code, f.to_string());
@@ -48,6 +50,13 @@ pub fn check(facts: &Evidence, it: &Intent<'_>, src: &Source<'_>, out: &mut Outp
                 "No unique texture for {object:?} and {word:?} in the supplied game tables."
             ),
         };
-        out.add(loc, code, Severity::Warning, msg);
+        out.add(loc, code, Severity::Warning, msg)
+            .related
+            .extend(related.iter().map(|&at| {
+                src.at(stave_doc::Span {
+                    from: at as u32,
+                    to: at as u32,
+                })
+            }));
     }
 }

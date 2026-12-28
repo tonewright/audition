@@ -195,6 +195,7 @@ impl<'a> Assets<'a> {
         it: &Intent<'_>,
         src: &Source<'_>,
         catalog: &Catalog,
+        pictures: &BTreeSet<String>,
         out: &mut Output,
     ) {
         let t = &it.tree;
@@ -222,21 +223,12 @@ impl<'a> Assets<'a> {
                 );
             }
         }
-        let mut pictures = BTreeSet::new();
-        for r in &it.renders {
-            if let Some(id) = r.into {
-                pictures.extend(t.string(id));
-                pictures.extend(t.children(id).filter_map(|v| t.string(v)));
-            }
-        }
         let mut texture = |id: Id, base: Option<&str>| {
             let Some(name) = it.string(id) else {
                 out.skip("texture", "Only direct texture strings are checked.");
                 return;
             };
-            if native::materials::BUILT_IN.contains(&name.as_ref())
-                || pictures.contains(name.as_ref())
-            {
+            if native::materials::BUILT_IN.contains(&name.as_ref()) {
                 return;
             }
             if name.starts_with('#')
@@ -264,25 +256,20 @@ impl<'a> Assets<'a> {
             };
             self.inspect(base, file, Use::Texture, || src.at(t.span(id)), out);
         };
-        for part in &it.components {
-            let folder = catalog.folder(it.key(part.table));
-            for &id in &part.roles {
-                texture(id, folder)
-            }
-        }
-        for mat in &it.materials {
-            for &id in &mat.roles {
-                texture(id, Some(""))
-            }
-        }
-        for wear in it.wears().filter(|&id| t.is_table(id)) {
-            let folder = catalog.folder(it.key(wear));
-            for (key, id) in t.entries(wear) {
-                if texture_words::TextureWord::of_key(key).is_some() {
-                    texture(id, folder)
-                }
-            }
-        }
+        let mut problems = Vec::new();
+        native::resources::sheets(
+            it,
+            |name| pictures.contains(name),
+            |owner, id| {
+                let base = match owner {
+                    Some(part) => catalog.folder(part),
+                    None => Some(""),
+                };
+                texture(id, base)
+            },
+            &mut problems,
+        );
+        crate::catalog::emit(problems, it, src, out);
     }
 
     pub fn buffers(&mut self, ex: &Export, t: &Tree<'_>, src: &Source<'_>, out: &mut Output) {

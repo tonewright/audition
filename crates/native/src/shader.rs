@@ -154,6 +154,8 @@ pub fn render_stages<T: Clone, F: FnMut(Id, String)>(
 /// Evidence needed after declarations are bound, before accessing assets or mesh data.
 #[derive(Default)]
 pub struct References {
+    pub drawn: std::collections::BTreeSet<String>,
+    pub pass_reads: std::collections::BTreeMap<Id, Vec<crate::resources::PassRead>>,
     pub files: Vec<File>,
     pub parts: Vec<Part>,
 }
@@ -227,17 +229,30 @@ impl References {
 /// Successfully bound rows. Part references use the row order of the accepted register.
 #[derive(Default)]
 pub struct Bindings {
+    pub pass_reads: Vec<crate::resources::PassRead>,
     pub inputs: Vec<(String, Rows<Value>)>,
     pub params: Vec<(String, Rows<Parameter>)>,
     pub unknown: Vec<String>,
     pub parts: Vec<Part>,
 }
 
+/// Row count in the native format 98 shader profile when no target overrides it.
+pub const NATIVE_PARAMETER_ROWS: usize = 256;
+
+pub struct Table {
+    pub owner: Id,
+    pub scope: Scope,
+    pub parameter_rows: usize,
+}
+
 /// Bind a complete shader table before either reader constructs its own plan.
 pub fn bindings(
     it: &Intent<'_>,
-    owner: Id,
-    scope: Scope,
+    Table {
+        owner,
+        scope,
+        parameter_rows,
+    }: Table,
     switch: impl Fn(&str) -> Option<String>,
     mut guard: impl FnMut(Id) -> Result<Option<Condition>, String>,
     mut file: impl FnMut(Id, &str),
@@ -258,6 +273,7 @@ pub fn bindings(
             let mut rows_fault = |id, why| fault(id, "ROWS001", why);
             let mut invalid = Vec::new();
             if field == "inputs" {
+                let before = result.pass_reads.len();
                 let (start, mut row) = (result.parts.len(), 0);
                 let bound = rows(it, at, &path, &mut guard, &mut rows_fault, |id, _| {
                     let held = input::read(it, scope, key, id)
@@ -266,6 +282,13 @@ pub fn bindings(
                     match &held {
                         Value::File(path) | Value::Typed(path, _) => {
                             file(t.get(id, "file").unwrap_or(id), path)
+                        }
+                        Value::Picture(name) if scope == Scope::Pass => {
+                            result.pass_reads.push(crate::resources::PassRead {
+                                at: id,
+                                register: key.to_owned(),
+                                name: name.clone(),
+                            })
                         }
                         Value::Word(_, Some(name)) => result.parts.push(Part {
                             at: t.get(id, "part").unwrap_or(id),
@@ -282,20 +305,33 @@ pub fn bindings(
                 if let Some(rows) = bound {
                     result.inputs.push((key.to_owned(), rows));
                 } else {
+                    result.pass_reads.truncate(before);
                     result.parts.truncate(start)
                 }
-            } else if !input::parameter(key) {
+            } else if let Some(row) = input::parameter_row(key) {
+                if row as usize >= parameter_rows {
+                    fault(
+                        at,
+                        "PARAM001",
+                        format!(
+                            "`{path}` uses row {row}, but the target has {parameter_rows} rows numbered from zero"
+                        ),
+                    );
+                    continue;
+                }
+                if let Some(rows) = rows(it, at, &path, &mut guard, &mut rows_fault, |id, _| {
+                    parameter(it, id, &switch)
+                        .map_err(|why| invalid.push((id, "PARAM001", why)))
+                        .ok()
+                }) {
+                    result.params.push((key.to_owned(), rows));
+                }
+            } else {
                 fault(
                     at,
                     "REGISTER001",
                     format!("`{path}` is no register or parameter a stage reads"),
                 );
-            } else if let Some(rows) = rows(it, at, &path, &mut guard, &mut rows_fault, |id, _| {
-                parameter(it, id, &switch)
-                    .map_err(|why| invalid.push((id, "PARAM001", why)))
-                    .ok()
-            }) {
-                result.params.push((key.to_owned(), rows));
             }
             for (id, code, why) in invalid {
                 fault(id, code, why)
@@ -320,6 +356,7 @@ pub fn bindings(
 /// Check conditional values once in the description's control namespace.
 pub fn check(
     it: &Intent<'_>,
+    parameter_rows: usize,
     switch: impl Fn(&str) -> Option<String>,
     mut condition: impl FnMut(Id) -> Option<Condition>,
     issues: &mut Vec<Issue>,
@@ -384,8 +421,11 @@ pub fn check(
     for (scope, owner) in tables {
         let bound = bindings(
             it,
-            owner,
-            scope,
+            Table {
+                owner,
+                scope,
+                parameter_rows,
+            },
             &switch,
             |id| Ok(condition(id)),
             |at, path| {
@@ -397,6 +437,9 @@ pub fn check(
             },
             |id, code, why| issues.push(issue(id, code, why)),
         );
+        if !bound.pass_reads.is_empty() {
+            refs.pass_reads.insert(owner, bound.pass_reads);
+        }
         refs.parts.extend(bound.parts);
     }
     refs
@@ -441,24 +484,4 @@ pub fn compiled_key(text: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn an_unresolved_guard_cannot_hide_a_conflict_or_commit_partial_rows() {
-        let text = r#"[material.A]
-inputs.ps-t5=[{when='unknown',value=false},{when='known',value='Ink.dds'},{when='known',value=false}]"#;
-        let intent = Intent::read(text);
-        let mut faults = Vec::new();
-        let result = bindings(
-            &intent,
-            intent.materials[0].table,
-            Scope::Material,
-            |_| None,
-            |at| Ok((intent.string(at).as_deref() == Some("known")).then(Condition::always)),
-            |_, _| {},
-            |_, code, _| faults.push(code),
-        );
-        assert!(result.inputs.is_empty());
-        assert_eq!(faults, ["ROWS001"]);
-    }
-}
+mod tests;

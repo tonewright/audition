@@ -146,7 +146,11 @@ impl Checker {
         let valid = record
             .as_ref()
             .and_then(|src| read_export(src, &mut out).map(|pair| (src, pair)));
-        let (active, mut bindings) = description::check(
+        let description::Checked {
+            active,
+            mut bindings,
+            visibility,
+        } = description::check(
             &it,
             &src,
             valid.as_ref().map(|(record, _)| record.text),
@@ -162,12 +166,12 @@ impl Checker {
                 &ex,
                 t,
                 &active,
-                std::mem::take(&mut bindings.parts),
+                (&mut bindings, &visibility.index()),
                 record,
                 &mut out,
             );
             assets.bindings(&it, &src, &bindings, Some((&ex, t)), &mut out);
-            assets.description(&it, &src, &catalog, &mut out);
+            assets.description(&it, &src, &catalog, &bindings.drawn, &mut out);
             catalog.check(&it, &active, &src, &mut out);
             out.fingerprint = Some(fingerprint(it.tree.source(), record.text));
             assets.buffers(&ex, t, record, &mut out);
@@ -184,7 +188,13 @@ impl Checker {
                 );
             }
             catalog::partial_references(&it, &active, &src, &mut out);
-            assets.description(&it, &src, &catalog::Catalog::partial(&it), &mut out);
+            assets.description(
+                &it,
+                &src,
+                &catalog::Catalog::partial(&it),
+                &bindings.drawn,
+                &mut out,
+            );
         }
         assets.emit(&mut out);
         if !it.bones.is_empty() && !available {

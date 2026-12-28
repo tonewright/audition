@@ -3,6 +3,10 @@ use stave_intent::Intent;
 use stave_piece_names::{PartRef, Reference};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod visibility;
+pub use tacet::Condition;
+pub use visibility::{Shows, Visibility, chosen};
+
 /// Explicit removals do not change ownership of the underlying export records.
 pub fn removed(it: &Intent<'_>, default: Option<&str>) -> BTreeMap<String, BTreeSet<u32>> {
     let t = &it.tree;

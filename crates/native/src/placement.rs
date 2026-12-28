@@ -73,6 +73,7 @@ impl Kind<'_> {
 /// Return accepted layer wearers and claimed sets of exported triangles.
 #[derive(Default)]
 pub struct Resolved {
+    pub passes: BTreeMap<Id, usize>,
     pub worn: Vec<(usize, String)>,
     pub claimed: BTreeSet<(usize, String)>,
 }
@@ -193,7 +194,9 @@ pub fn check(
             let mut code = "ON001";
             let checked = match kind {
                 Kind::Render => drawing.add(&name, selected.into_iter().map(|(i, _)| i)),
-                Kind::Pass => pass_target(&name, selected.into_iter()).map(|_| ()),
+                Kind::Pass => pass_target(&name, selected.into_iter()).map(|(part, _)| {
+                    resolved.passes.insert(table, part);
+                }),
                 Kind::Layer(l) => layer(&name, selected).and_then(|(part, run)| {
                     let Some(material) = l.material.and_then(|id| it.string(id)) else {
                         return Ok(());

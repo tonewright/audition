@@ -20,17 +20,46 @@ fn expectation(expected: &Expected) -> String {
     }
 }
 
-pub(crate) fn check(
-    it: &Intent<'_>,
+struct SwitchShows {
+    variable: String,
+    order: Vec<i32>,
+    names: std::collections::BTreeMap<i32, Vec<String>>,
+}
+
+#[derive(Default)]
+pub(crate) struct Visibility<'a> {
+    switches: Vec<SwitchShows>,
+    guards: Vec<(&'a str, crate::native::selection::Condition)>,
+}
+impl Visibility<'_> {
+    pub fn index(&self) -> crate::native::selection::Visibility<'_> {
+        crate::native::selection::Visibility::new(
+            self.switches
+                .iter()
+                .map(|s| crate::native::selection::Shows {
+                    variable: &s.variable,
+                    order: &s.order,
+                    names: &s.names,
+                }),
+            self.guards.iter().cloned(),
+        )
+    }
+}
+
+pub(crate) struct Checked<'a> {
+    pub active: std::collections::BTreeMap<stave_doc::Id, i32>,
+    pub bindings: crate::native::shader::References,
+    pub visibility: Visibility<'a>,
+}
+
+pub(crate) fn check<'a>(
+    it: &'a Intent<'_>,
     src: &Source<'_>,
     export: Option<&str>,
     target: Option<&crate::Target>,
     files: &dyn crate::Files,
     out: &mut Output,
-) -> (
-    std::collections::BTreeMap<stave_doc::Id, i32>,
-    crate::native::shader::References,
-) {
+) -> Checked<'a> {
     if let Some(span) = crate::native::missing_id(it) {
         out.add(
             src.at(span),
@@ -210,41 +239,71 @@ pub(crate) fn check(
         }
         f.suggestion = item.suggestion.clone();
     }
-    let mut active = std::collections::BTreeMap::new();
-    for o in &it.options {
-        if let Some(s) = controls.switch_called(it.key(o.table)) {
-            active.extend(
-                o.content
-                    .iter()
-                    .filter_map(|c| Some((c.table, s.choice(it.key(c.table))?.value))),
-            );
-        }
-    }
     let mut issues = Vec::new();
     // Registers often repeat long conditions. All rows here share one control namespace.
     let mut guards = std::collections::HashMap::new();
+    let mut condition = |at| {
+        let text = it.string(at)?;
+        guards
+            .entry(text)
+            .or_insert_with_key(|text| {
+                let (guard, doubts) =
+                    stave_condition::read_doubted(text, &controls.words, &controls.named).ok()?;
+                doubts.unknown.is_empty().then_some(guard)
+            })
+            .clone()
+    };
     let bindings = crate::native::shader::check(
         it,
+        target
+            .and_then(|t| t.parameter_rows)
+            .unwrap_or(crate::native::shader::NATIVE_PARAMETER_ROWS),
         |key| {
             controls
                 .switch_called(key)
                 .filter(|s| s.key == key)
                 .map(|s| s.variable.clone())
         },
-        |at| {
-            let text = it.string(at)?;
-            guards
-                .entry(text)
-                .or_insert_with_key(|text| {
-                    let (guard, doubts) =
-                        stave_condition::read_doubted(text, &controls.words, &controls.named)
-                            .ok()?;
-                    doubts.unknown.is_empty().then_some(guard)
-                })
-                .clone()
-        },
+        &mut condition,
         &mut issues,
     );
+    // Piece guards are only needed for placement or part-qualified shader inputs.
+    let resolve_runs = export.is_some()
+        && (crate::catalog::needs_placement(it) || !bindings.parts.is_empty())
+        && it.pieces.iter().any(|piece| piece.when.is_some());
+    let mut active = std::collections::BTreeMap::new();
+    let mut visibility = Visibility::default();
+    for o in &it.options {
+        if let Some(s) = controls.switch_called(it.key(o.table)) {
+            let mut names = std::collections::BTreeMap::<i32, Vec<String>>::new();
+            for choice in &o.content {
+                let Some(value) = s.choice(it.key(choice.table)).map(|choice| choice.value) else {
+                    continue;
+                };
+                active.insert(choice.table, value);
+                if resolve_runs && let Some(show) = choice.show {
+                    names
+                        .entry(value)
+                        .or_default()
+                        .extend(it.strings(show).map(|name| name.into_owned()));
+                }
+            }
+            if !names.is_empty() {
+                visibility.switches.push(SwitchShows {
+                    variable: s.variable.clone(),
+                    order: s.values().collect(),
+                    names,
+                });
+            }
+        }
+    }
+    if resolve_runs {
+        visibility.guards.extend(
+            it.pieces
+                .iter()
+                .filter_map(|piece| Some((it.key(piece.table), condition(piece.when?)?))),
+        );
+    }
     crate::native::card::read(
         it,
         |named| match named {
@@ -267,5 +326,9 @@ pub(crate) fn check(
         &mut issues,
     );
     crate::catalog::emit(issues, it, src, out);
-    (active, bindings)
+    Checked {
+        active,
+        bindings,
+        visibility,
+    }
 }

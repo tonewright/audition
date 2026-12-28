@@ -50,10 +50,16 @@ refer to one slot.
 `ROWS001` requires two different values whose conditions can hold at the same time.
 A missing condition cannot hide a conflict between two other rows. A bare picture
 name and a file path are distinct values. Invalid rows prevent binding the register.
-A host can supply resolved inputs, supported target formats and allocation results.
+A compute constant buffer accepts `false` or a game pixel constant buffer.
+A named compute texture input must identify a persistent buffer used by an
+exported pass on the selected mesh. A bare sheet name must match a successful
+render output, or Audition reports `TEXTURE002`. A host can supply resolved
+inputs, supported target formats and allocation results.
 
 `ON001` identifies a missing or ambiguous target. A layer selector must resolve
-to one visible part or piece. Removed components do not count. `LAYER001`
+to one visible part or piece. A run needs a pair of unsigned indices, a known
+source if specified, and compatible option and piece conditions. Removed
+components do not count. `LAYER001`
 covers geometry, material sharing and blend conflicts. A layer that generates
 vertices needs a whole part and its own material. Finishes and tears can span several. Without the component
 inventory, target resolution is incomplete. `FINISH001` and `TEAR001` can still
@@ -99,6 +105,10 @@ compiler messages.
 | `observed` | `OBSERVED001` for unreadable records, obsolete mesh or component ranges and mixed builds |
 | `pulls` | `PULL001` for missing or separated pieces and compiler refusals from a matching bake |
 | `textures` | `TEXTURE001` when a game lookup has zero or multiple matches |
+
+Texture warnings point to the material input that names the game word.
+Other uses of that word appear as related locations. The decoded report
+groups those uses by line in the same warning.
 
 Supply empty collections for a known empty inventory. Omit an unavailable
 section to mark its checks incomplete. A stale snapshot contributes no
@@ -172,6 +182,9 @@ configuration fields are rejected. Omit optional facts you cannot establish.
 - `figures` lists the object's names in table order. Optional `[[forms]]` rows
   each contain a unique 24-bit `id` and a nonempty `names` array. A name can
   belong to both a figure and a form.
+- `parameter_rows` sets the number of shader parameter rows. The native
+  profile defaults to 256 rows, indexed from 0 to 255. An out-of-range
+  parameter produces `PARAM001`.
 - `selectors` contains every accepted bone spelling, including aliases.
 - `meshes.<key>.minimum_bones` maps decimal component numbers to minimum lengths
   for explicit bone lists.

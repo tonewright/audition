@@ -24,6 +24,7 @@ pub struct Target {
     #[serde(default)]
     pub forms: Vec<Form>,
     pub selectors: Option<BTreeSet<String>>,
+    pub parameter_rows: Option<usize>,
     pub spring_limit: Option<u32>,
     #[serde(default)]
     pub meshes: BTreeMap<String, MeshFacts>,
@@ -60,6 +61,9 @@ impl Target {
         Ok(target)
     }
     pub(crate) fn validate(&self) -> Result<(), String> {
+        if self.parameter_rows == Some(0) {
+            return Err("Supply a positive shader parameter row count".into());
+        }
         if self.schema != 1 {
             return Err("Expected target schema 1".into());
         }

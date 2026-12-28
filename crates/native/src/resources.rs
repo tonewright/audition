@@ -326,8 +326,12 @@ pub fn check(it: &Intent<'_>, refs: &mut crate::shader::References, issues: &mut
             catalog.record_pass(names)
         }
     }
-    catalog.unwritten(it, issues)
+    catalog.unwritten(it, issues);
+    refs.drawn = catalog.renders;
 }
+
+mod sources;
+pub use sources::{PassBuffers, PassRead, kept_in_export, sheets};
 
 pub const BEFORE: &str = "before ";
 pub fn before(runs: &str) -> Option<&str> {

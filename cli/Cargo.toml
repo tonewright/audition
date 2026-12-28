@@ -8,6 +8,8 @@ publish = false
 [[bin]]
 name = "audition"
 path = "src/main.rs"
+# The library owns the audition/ documentation path.
+doc = false
 
 [dependencies]
 audition = { path = ".." }

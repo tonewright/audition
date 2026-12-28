@@ -78,6 +78,8 @@ pub enum Found<H: Host> {
     Unworded {
         word: String,
         object: String,
+        /// Additional one-based input lines for this game word.
+        related: Vec<usize>,
     },
     Unheld {
         key: String,
@@ -178,10 +180,21 @@ impl<H: Host> std::fmt::Display for Found<H> {
                 "{at}: this description's {ours} was kept over the update's {theirs}"
             ),
             Self::Toml { what } => write!(f, "{what}"),
-            Self::Unworded { word, object } => write!(
-                f,
-                "Overtone's tables name no one texture as {object}'s {word} on this part: the material binds it only where the game's files, read with keys, name one"
-            ),
+            Self::Unworded {
+                word,
+                object,
+                related,
+            } => {
+                write!(
+                    f,
+                    "Overtone's tables name no one texture as {object}'s {word} on this part: the material binds it only where the game's files, read with keys, name one"
+                )?;
+                match related.as_slice() {
+                    [] => Ok(()),
+                    [line] => write!(f, " (also used on line {line})"),
+                    lines => write!(f, " (also used on {} other lines)", lines.len()),
+                }
+            }
             Self::Unheld { key, object } => write!(
                 f,
                 "`{key}` is held still, but no mesh of this mod and no face of {object} has a key by that name: it holds nothing"

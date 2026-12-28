@@ -83,7 +83,6 @@ dependencies = [
  "stave-records",
  "stave-schema",
  "tempfile",
- "texture-words",
  "toml",
 ]
 

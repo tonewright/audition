@@ -96,8 +96,9 @@ fn runtime<H: Host>(
     }) {
         locations(&mut facts);
     }
+    let sites = crate::runtime::Locations::new(&facts, intent, &review.issues);
     for issue in review.issues {
-        let offset = facts.offset(&issue, intent).unwrap_or_default();
+        let offset = sites.offset(&issue).unwrap_or_default();
         if !intent.tree.source().is_char_boundary(offset) {
             out.push(Report {
                 line: 1,
@@ -107,14 +108,30 @@ fn runtime<H: Host>(
             });
             continue;
         }
-        let line = line(offset);
+        let primary = line(offset);
+        let related = sites.related(&issue);
         let found = match issue {
             Issue::Plan(f) => Found::Lint(f),
             Issue::Observed(what) => Found::Levels { what },
             Issue::Pull { slider, why } => Found::Unpulled { slider, why },
-            Issue::Texture { object, word } => Found::Unworded { word, object },
+            Issue::Texture { object, word } => {
+                let mut related: Vec<_> = related
+                    .iter()
+                    .map(|&offset| line(offset))
+                    .filter(|&n| n != primary)
+                    .collect();
+                related.dedup();
+                Found::Unworded {
+                    word,
+                    object,
+                    related,
+                }
+            }
         };
-        out.push(Report { line, found });
+        out.push(Report {
+            line: primary,
+            found,
+        });
     }
     out
 }
@@ -240,10 +257,6 @@ impl Files {
         })
     }
 }
-pub fn picture<H: Host>(picture: &str, drawn: &BTreeSet<&str>) -> Option<Found<H>> {
-    (!drawn.contains(picture)).then(||Found::Unresolved{what:format!("no `[render]` draws `{picture}`: a sheet is a file of the mod, or a texture a `[render]` draws `into`")})
-}
-
 pub fn tested(text: &str, name: &str) -> Option<usize> {
     let (text, name) = (text.to_ascii_lowercase(), name.to_ascii_lowercase());
     let word = |c: Option<char>| {

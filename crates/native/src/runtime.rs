@@ -3,6 +3,9 @@ use crate::plan::{Finding, Plan};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
+mod locations;
+pub use locations::Locations;
+
 const RUNTIME_FACTS_SCHEMA: u32 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -180,60 +183,6 @@ impl Evidence {
                 }
             }
             _ => {}
-        }
-    }
-
-    /// Byte offset in the description, if this fact has an author-facing source.
-    pub fn offset(&self, issue: &Issue, intent: &stave_intent::Intent<'_>) -> Option<usize> {
-        let tree = &intent.tree;
-        let literal = |text: &str| {
-            tree.descendants(tree.root())
-                .into_iter()
-                .find(|at| tree.string(*at).as_deref() == Some(text))
-                .map(|at| tree.span(at).from as usize)
-        };
-        match issue {
-            Issue::Plan(f) => match f {
-                Finding::SwitchNamedByNothing { variable }
-                | Finding::SwitchChangesNothing { variable }
-                | Finding::SwitchPositionsAlike { variable, .. } => intent
-                    .options
-                    .iter()
-                    .find(|o| intent.key(o.table).eq_ignore_ascii_case(variable))
-                    .map(|o| tree.key_span(o.table).from as usize),
-                Finding::SheetsOnNothing { mesh, component } => {
-                    self.parts.get(mesh)?.get(component).copied()
-                }
-                Finding::SheetsNeverLive { when, .. }
-                | Finding::RunNeverLive { when, .. }
-                | Finding::ConditionNamesNothing { when, .. } => {
-                    stave_condition::record::read(when)
-                        .ok()
-                        .and_then(|wanted| {
-                            self.guards
-                                .iter()
-                                .filter(|(cond, _)| *cond == wanted)
-                                .map(|(_, offset)| *offset)
-                                .min()
-                        })
-                        .or_else(|| literal(when))
-                }
-            },
-            Issue::Pull { slider, .. } => {
-                let table = intent
-                    .sliders
-                    .iter()
-                    .copied()
-                    .find(|&at| tree.key(at).eq_ignore_ascii_case(slider))?;
-                let pull = tree.get(table, "drives").and_then(|drives| {
-                    tree.children(drives)
-                        .into_iter()
-                        .find_map(|drive| tree.get(drive, "pull"))
-                });
-                Some(tree.span(pull.unwrap_or(table)).from as usize)
-            }
-            Issue::Texture { word, .. } => literal(word),
-            Issue::Observed(_) => None,
         }
     }
 

@@ -73,23 +73,31 @@ impl<'i, 's, H: Host> Check<'i, 's, H> {
             }
         }
     }
-    pub fn sheets(
+    pub fn sheets<'a>(
         &mut self,
+        drawn: impl Iterator<Item = &'a str>,
         is_role: impl Fn(&str) -> bool,
         file: impl Fn(&str) -> Option<String>,
         resolve: impl Fn(&str) -> Result<(), H::Refused>,
     ) {
         let tree = &self.intent.tree;
-        for id in tree
-            .descendants(tree.root())
-            .into_iter()
-            .filter(|&id| is_role(tree.key(id)))
-        {
-            if let Some(path) = tree.string(id).and_then(|s| file(&s))
-                && let Err(why) = resolve(&path)
-            {
-                self.add(tree.span(id).from as usize, Found::Refused { path, why })
-            }
+        let drawn: std::collections::BTreeSet<_> = drawn.collect();
+        let mut problems = Vec::new();
+        crate::resources::sheets(
+            self.intent,
+            |name| drawn.contains(name),
+            |_, id| {
+                if is_role(tree.key(id))
+                    && let Some(path) = tree.string(id).and_then(|s| file(&s))
+                    && let Err(why) = resolve(&path)
+                {
+                    self.add(tree.span(id).from as usize, Found::Refused { path, why });
+                }
+            },
+            &mut problems,
+        );
+        for issue in problems {
+            self.unresolved(issue.span.from as usize, issue.message);
         }
     }
     pub fn runtime(

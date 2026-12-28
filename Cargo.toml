@@ -18,7 +18,6 @@ stave-doc = { git = "https://github.com/tonewright/stave", rev = "7a2653bf1987c2
 
 [dependencies]
 audition-native = { path = "crates/native" }
-texture-words = { git = "https://github.com/tonewright/lexicon", rev = "e68bb672b3be987ebc1716f772505715d948c92c" }
 stave-condition = { git = "https://github.com/tonewright/stave", rev = "7a2653bf1987c2e3174110b3ef293edc44280baf" }
 contained.workspace = true
 stave-intent.workspace = true

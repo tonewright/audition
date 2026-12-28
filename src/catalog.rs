@@ -38,6 +38,14 @@ fn stated(it: &Intent<'_>, id: Option<Id>) -> Option<String> {
     it.string(id?).map(|s| s.into_owned())
 }
 
+pub(crate) fn needs_placement(it: &Intent<'_>) -> bool {
+    !it.layers.is_empty()
+        || !it.tears.is_empty()
+        || !it.finishes.is_empty()
+        || !it.passes.is_empty()
+        || it.renders.iter().any(|r| r.draws.is_some())
+}
+
 impl Catalog {
     pub fn partial(it: &Intent<'_>) -> Self {
         let mut c = Self::default();
@@ -61,11 +69,15 @@ impl Catalog {
         ex: &Export,
         t: &Tree<'_>,
         active: &BTreeMap<Id, i32>,
-        mut requests: Vec<native::shader::Part>,
+        (references, visibility): (
+            &mut native::shader::References,
+            &native::selection::Visibility<'_>,
+        ),
         record: &Source<'_>,
         out: &mut Output,
     ) -> Self {
         let mut c = Self::default();
+        let mut requests = std::mem::take(&mut references.parts);
         let declared: BTreeMap<_, _> = it
             .meshes
             .iter()
@@ -165,11 +177,7 @@ impl Catalog {
             &mut issues,
         );
         c.issues = issues;
-        let placement = !it.layers.is_empty()
-            || !it.tears.is_empty()
-            || !it.finishes.is_empty()
-            || !it.passes.is_empty()
-            || it.renders.iter().any(|r| r.draws.is_some());
+        let placement = needs_placement(it);
         let hidden = native::selection::removed(it, only);
         let mut inventory = native::placement::Inventory::default();
         let mut owners = Vec::new();
@@ -244,6 +252,11 @@ impl Catalog {
                     .map(|&a| t.key(a))
                     .collect::<BTreeSet<_>>()
             });
+            let sources: BTreeSet<_> = m.sources.iter().map(|&id| t.key(id)).collect();
+            let sourced = |item| {
+                t.get(item, "source")
+                    .is_none_or(|id| t.string(id).is_some_and(|s| sources.contains(s.as_ref())))
+            };
             for (slot, part) in m.components.iter().enumerate() {
                 let alias = aliases.remove(&(key.to_owned(), part.number));
                 if !requests.is_empty() {
@@ -268,10 +281,7 @@ impl Catalog {
                         if !t.children(at).all(|n| t.integer(n).is_some()) {
                             continue;
                         }
-                        let source = t.get(item, "source").is_none_or(|id| {
-                            t.string(id)
-                                .is_some_and(|s| m.sources.iter().any(|&a| t.key(a) == s))
-                        });
+                        let source = sourced(item);
                         inventory
                             .owned
                             .entry(ordinal)
@@ -289,7 +299,20 @@ impl Catalog {
                             format!("Part {}.{i:03}", part.number).into()
                         }
                     });
-                    if visible && let Some(overrides) = &overrides {
+                    c.pieces.insert(alias.clone(), name.to_string());
+                    c.owners
+                        .entry(name.to_string())
+                        .or_default()
+                        .insert(key.into());
+                    if !(eligible || wearing)
+                        || !visible
+                        || run.range.is_none()
+                        || !sourced(run.table)
+                        || !visibility.visible(alias.as_deref(), &name)
+                    {
+                        continue;
+                    }
+                    if let Some(overrides) = &overrides {
                         let exported = run.material.and_then(|id| t.string(id));
                         let defined = |n: &str| {
                             materials::BUILT_IN.contains(&n)
@@ -312,15 +335,9 @@ impl Catalog {
                             }
                         }
                     }
-                    c.pieces.insert(alias.clone(), name.to_string());
-                    let name = if eligible {
-                        let owned = name.to_string();
-                        labels.push(name);
-                        owned
-                    } else {
-                        name.into_owned()
-                    };
-                    c.owners.entry(name).or_default().insert(key.into());
+                    if eligible {
+                        labels.push(name)
+                    }
                 }
                 if eligible {
                     inventory.index.insert(
@@ -341,6 +358,26 @@ impl Catalog {
             c.complete.then_some(&inventory),
             &mut c.issues,
         );
+        let mut kept = native::resources::PassBuffers::default();
+        for (table, reads) in &references.pass_reads {
+            let Some(&part) = resolved.passes.get(table) else {
+                continue;
+            };
+            let mesh = owners[part];
+            kept.check(
+                it,
+                mesh,
+                reads,
+                || {
+                    native::resources::kept_in_export(
+                        t,
+                        &ex.meshes[mesh].resources,
+                        &ex.meshes[mesh].passes,
+                    )
+                },
+                &mut c.issues,
+            );
+        }
         if !requests.is_empty() {
             for (part, material) in resolved.worn {
                 slots.wear(owners[part], &material);

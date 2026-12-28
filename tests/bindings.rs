@@ -67,6 +67,8 @@ macro_rules! case {
 
 #[path = "bindings/declarations.rs"]
 mod declarations;
+#[path = "bindings/preflight.rs"]
+mod preflight;
 
 use audition::native::{input::Scope, selection::Index, shader};
 use stave_intent::Intent;
@@ -212,8 +214,11 @@ inputs.ps-t6='Ink.dds'"#;
     let mut faults = Vec::new();
     let result = shader::bindings(
         &intent,
-        intent.renders[0].table,
-        Scope::Replacement,
+        shader::Table {
+            owner: intent.renders[0].table,
+            scope: Scope::Replacement,
+            parameter_rows: shader::NATIVE_PARAMETER_ROWS,
+        },
         |_| None,
         |_| Ok(None),
         |_, _| {},
@@ -301,7 +306,13 @@ fn keyed_inputs_follow_inheritance_until_an_alias_overrides_them() {
     let intent = Intent::read(text);
     let mut issues = Vec::new();
     let materials = audition::native::materials::read(&intent, &mut issues);
-    let mut refs = shader::check(&intent, |_| None, |_| None, &mut issues);
+    let mut refs = shader::check(
+        &intent,
+        shader::NATIVE_PARAMETER_ROWS,
+        |_| None,
+        |_| None,
+        &mut issues,
+    );
     shader::inherit(&materials, &mut refs.parts, |name, key| {
         name == "Black" && audition::native::input::same_slot(key, "ps-t05")
     });
@@ -315,23 +326,24 @@ fn keyed_inputs_follow_inheritance_until_an_alias_overrides_them() {
     assert!(issues.is_empty());
 }
 
+struct Host;
+impl audition::native::decoded::Host for Host {
+    type Version = ();
+    type Refused = String;
+    type Shader = String;
+    const OBSERVED: &'static str = "";
+    fn version(_: ()) -> String {
+        unreachable!()
+    }
+    fn unswitched(_: &str) -> String {
+        unreachable!()
+    }
+}
+
 #[test]
 fn resolved_assets_probe_each_path_and_stage_once() {
     use audition::native::decoded::{self, Found};
     use std::path::Path;
-    struct Host;
-    impl decoded::Host for Host {
-        type Version = ();
-        type Refused = String;
-        type Shader = String;
-        const OBSERVED: &'static str = "";
-        fn version(_: ()) -> String {
-            unreachable!()
-        }
-        fn unswitched(_: &str) -> String {
-            unreachable!()
-        }
-    }
     for (input, pixel, expected) in [
         (true, Some(true), "missing"),
         (false, Some(true), "ok"),

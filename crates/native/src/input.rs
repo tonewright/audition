@@ -89,12 +89,25 @@ fn key(name: &str) -> Option<Key> {
     ))
 }
 
+pub(crate) fn compute_texture(name: &str) -> bool {
+    matches!(key(name), Some(Key::Slot(Stage::Compute, false, _)))
+}
+pub(crate) fn compute_output(name: &str) -> bool {
+    matches!(key(name), Some(Key::Output(_)))
+}
+
 pub fn same_slot(left: &str, right: &str) -> bool {
     key(left).is_some_and(|k| Some(k) == key(right))
 }
 
+pub fn parameter_row(name: &str) -> Option<u32> {
+    match key(name)? {
+        Key::Parameter(_, row) => Some(row),
+        _ => None,
+    }
+}
 pub fn parameter(name: &str) -> bool {
-    matches!(key(name), Some(Key::Parameter(..)))
+    parameter_row(name).is_some()
 }
 
 impl Scope {
@@ -214,7 +227,7 @@ pub fn path(it: &Intent<'_>, at: Id, local: bool) -> Result<String, Error> {
     })
 }
 
-pub(crate) fn picture(name: &str) -> bool {
+pub fn picture(name: &str) -> bool {
     !name.is_empty()
         && !crate::materials::BUILT_IN.contains(&name)
         && !name.starts_with(['!', '#', '@'])
@@ -245,6 +258,23 @@ pub fn read(it: &Intent<'_>, scope: Scope, register: &str, at: Id) -> Result<Val
             format!("`inputs.{register}` is no register a shader reads: {reads}"),
         ));
     };
+    if scope == Scope::Pass && buffer {
+        if t.boolean(at) == Some(false) {
+            return Ok(Value::Off);
+        }
+        if t.len(at) == 1
+            && let Some(from) = t.get(at, "game").and_then(|id| it.string(id))
+            && matches!(key(&from), Some(Key::Slot(Stage::Pixel, true, _)))
+        {
+            return Ok(Value::Register(from.into_owned()));
+        }
+        return Err(fail(
+            at,
+            format!(
+                "`inputs.{register}` requires `false` or a game pixel constant buffer, such as `{{ game = \"ps-cb3\" }}`"
+            ),
+        ));
+    }
     if let Some(name) = it.string(at) {
         let name = name.trim();
         if picture(name) {
