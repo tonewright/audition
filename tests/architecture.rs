@@ -158,3 +158,111 @@ fn the_card_reader_and_preview_loader_share_a_path_policy() {
         assert!(findings.next().is_none());
     }
 }
+
+#[test]
+fn failed_bindings_cannot_partially_commit_writers() {
+    use audition::native::resources::Inventory;
+    let it = Intent::read(
+        "[texture.A]\nsize=[1,1]\n[texture.B]\nsize=[1,1]\n[render.R]\ninto=['A','B']\n[pass.P]\ninto=['B','A']",
+    );
+    let mut issues = Vec::new();
+    let mut resources = Inventory::read(&it, &mut issues);
+    let at = it.renders[0].into.unwrap();
+    let mut errors = Vec::new();
+    let mut calls = 0;
+    let bound = resources.render(
+        &it,
+        at,
+        |name, _, _| {
+            calls += 1;
+            if name == "B" {
+                Err("unsupported".into())
+            } else {
+                Ok(name)
+            }
+        },
+        &mut |at, why| errors.push((at, why)),
+    );
+    assert!(bound.is_none());
+    assert_eq!(calls, 2);
+    assert_eq!(errors.len(), 1);
+    let bound = resources.pass(
+        &it,
+        it.passes[0].into.unwrap(),
+        |name, _| {
+            if name == "A" {
+                Err("allocation".into())
+            } else {
+                Ok(())
+            }
+        },
+        &mut |at, why| errors.push((at, why)),
+    );
+    assert!(bound.is_none());
+    assert_eq!(errors.len(), 2);
+    resources.unwritten(&it, &mut issues);
+    assert_eq!(issues.len(), 2);
+    issues.clear();
+    let good = resources
+        .render(&it, at, |name, _, _| Ok(name), &mut |_, _| panic!())
+        .unwrap();
+    resources.record_render(good);
+    resources.unwritten(&it, &mut issues);
+    assert!(issues.is_empty());
+}
+
+#[test]
+fn placement_requires_evidence_and_preserves_each_selector_span() {
+    use audition::native::placement::{self, Part};
+    let text = "format=98\nid='example'\n[finish.a]\nlike='oil'\non=['4/Cape','4/*','Gone']";
+    let it = Intent::read(text);
+    let mut issues = Vec::new();
+    placement::check(&it, None, &mut issues);
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].level, references::Level::Unknown);
+    issues.clear();
+    let part = Part {
+        key: None,
+        number: 4,
+        pieces: vec!["Cape".into()],
+    };
+    placement::check(&it, Some(&[part]), &mut issues);
+    assert_eq!(issues.len(), 1);
+    let span = issues[0].span;
+    assert_eq!(&text[span.from as usize..span.to as usize], "'Gone'");
+    let export =
+        "export=35\n[mesh.main]\n[mesh.main.component.4]\nruns=[{piece='Cape',at=[0,3]}]\n";
+    let report = Checker::new().check_files(&Snapshot(text, export)).unwrap();
+    let mut targets = report.findings().iter().filter(|f| f.code == "ON001");
+    let at = &targets.next().unwrap().location;
+    assert_eq!((at.start, at.end), (span.from as usize, span.to as usize));
+    assert!(targets.next().is_none());
+}
+
+#[test]
+fn layer_cardinality_uses_drawn_components() {
+    let text = "format=98\nid='example'\n[material.Test]\nover='game'\n[layer.Trim]\nmaterial='Test'\non='*'";
+    for (runs, ambiguous) in [("[]", false), ("[{piece='Trim',at=[0,3]}]", true)] {
+        let export = format!(
+            "export=35\n[mesh.main]\n[mesh.main.component.4]\nruns=[{{piece='Cape',at=[0,3]}}]\n[mesh.main.component.5]\nruns={runs}"
+        );
+        let report = Checker::new()
+            .check_files(&Snapshot(text, &export))
+            .unwrap();
+        assert_eq!(
+            report.findings().iter().any(|f| f.code == "ON001"),
+            ambiguous,
+            "{:?}",
+            report.findings()
+        );
+    }
+}
+
+#[test]
+fn drawing_tracks_parts_across_selectors() {
+    let mut drawing = audition::native::placement::Drawing::default();
+    drawing.add("Cape", [4, 4].into_iter()).unwrap();
+    assert!(drawing.add("Trim", [5].into_iter()).is_err());
+    assert_eq!(drawing.first(), Some(&4));
+    assert!(drawing.add("Missing", std::iter::empty()).is_err());
+}

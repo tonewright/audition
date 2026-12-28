@@ -143,6 +143,7 @@ pub(crate) struct Output {
     pub target: Option<String>,
     pub runtime: Option<String>,
     findings: Vec<Finding>,
+    explained: std::collections::BTreeSet<(usize, usize)>,
     skipped: std::collections::BTreeSet<Skipped>,
 }
 impl Output {
@@ -177,7 +178,17 @@ impl Output {
         self.add(location, code, Severity::Warning, message)
             .category = Category::Advice;
     }
+    // Prefer a concrete binding error when the schema rejected the same field.
+    pub fn explained(&mut self, span: Span) {
+        self.explained
+            .insert((span.from as usize, span.to as usize));
+    }
     pub fn finish(mut self) -> Report {
+        if !self.explained.is_empty() {
+            self.findings.retain(|f| {
+                f.code != "DESC002" || !self.explained.contains(&(f.location.start, f.location.end))
+            });
+        }
         self.findings.sort_unstable();
         self.findings.dedup();
         let status = if self.findings.iter().any(|f| f.severity == Severity::Error) {

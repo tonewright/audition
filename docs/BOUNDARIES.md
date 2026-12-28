@@ -30,6 +30,13 @@ the declared materials and available export inventory to
 [materials](../crates/native/src/materials.rs). Missing evidence is distinct
 from an inventory known to be empty.
 
+Read resource declarations once with [Inventory](../crates/native/src/resources.rs).
+Resolve each render before binding passes. Record its outputs only after the
+host accepts the entire operation. The host supplies format support and resource
+allocation. [Shader rows](../crates/native/src/shader.rs) compare decoded values
+under resolved conditions. [Selectors](../crates/native/src/placement.rs) accept
+exported components or the host's active draw runs.
+
 Keep game tables and asset contents outside the rules. A host that needs to check
 an unsaved edit supplies a coherent snapshot through `Files`. A host that already
 has a resolved draw plan supplies values directly to the shared functions.

@@ -16,6 +16,9 @@ same report contains errors.
 | Export | Record structure, mesh and material references, piece names, visibility, wear targets and driven shapes |
 | Parts | Mesh selection, replacement ownership and conflicts between underlayers and exported meshes |
 | Materials | Built-in names, missing references, inheritance cycles and unused declarations |
+| Render and compute | Texture dimensions, buffer rows, formats, pass groups, render modes, output names and missing or conflicting writers |
+| Shaders | Stage selection, parameter sources and conflicting conditional rows for comparable inputs and parameters |
+| Effects | Layer, finish and tear selectors, finish sliders, tear dimensions and scatter settings |
 | Appearance | Opacity, gradients, outlines, shadows, color spaces and card metadata |
 | Files | Declared buffers, sources, textures, wear assignments, pass inputs, resource initializers, remaps and shape data |
 | Layout | Stride, position length when the vertex count is known and alignment of typed 16-bit and 32-bit unsigned indices |
@@ -32,6 +35,20 @@ chain of materials. An unused child cannot keep its parent in use. When a
 part and a piece share a name, a wear assignment targets the part. Audition
 reports the ambiguity. If component records are missing, Audition can still
 check an explicit mesh name, but cannot infer every replacement.
+
+A render binds named textures. A pass may also bind buffers. Audition reports
+invalid declarations as `RESOURCE001`, unwritten resources as `RESOURCE002` and
+invalid output bindings as `OUTPUT001`. A partial output list cannot claim a writer.
+`PASS001` and `RENDER001` identify invalid pass or render settings.
+
+`SHADER001` identifies a stage mismatch and `PARAM001` an invalid parameter source.
+`ROWS001` requires two different values whose conditions can hold at the same time.
+A host can supply resolved inputs, supported target formats and allocation results.
+
+`ON001` identifies a missing or ambiguous target. A layer selector must resolve
+to one part or piece. Finishes and tears can span several. Without the component
+inventory, target resolution is incomplete. `FINISH001` and `TEAR001` can still
+identify an undeclared slider or invalid tear geometry.
 
 A model can be built on demand when the export names the same GLB on the same
 mesh, carries a 32-digit hexadecimal model digest and lists position and index

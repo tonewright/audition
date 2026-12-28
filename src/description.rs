@@ -218,6 +218,23 @@ pub(crate) fn check(
         }
     }
     let mut issues = Vec::new();
+    crate::native::resources::check(it, &mut issues);
+    crate::native::shader::check(
+        it,
+        |key| {
+            controls
+                .switch_called(key)
+                .filter(|s| s.key == key)
+                .map(|s| s.variable.clone())
+        },
+        |at| {
+            let text = it.string(at)?;
+            let (guard, doubts) =
+                stave_condition::read_doubted(&text, &controls.words, &controls.named).ok()?;
+            doubts.unknown.is_empty().then_some(guard)
+        },
+        &mut issues,
+    );
     crate::native::card::read(
         it,
         |named| match named {

@@ -286,3 +286,9 @@ pub mod materials;
 pub mod models;
 pub mod parts;
 pub mod references;
+
+pub mod placement;
+pub mod render;
+pub mod resources;
+pub mod shader;
+pub mod tear;

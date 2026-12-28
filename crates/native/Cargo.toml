@@ -7,6 +7,7 @@ description = "Native validation rules for hosts with decoded mod data"
 publish = false
 
 [dependencies]
+dxgi-family = { git = "https://github.com/tonewright/tessitura", rev = "303e2c717aa9558aaf7907f91226f0f434de7aca" }
 contained.workspace = true
 stave-intent.workspace = true
 stave-doc.workspace = true

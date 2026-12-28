@@ -6,6 +6,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 GIT = {
+    "tessitura": {"dxgi-family"},
     "stave": set("""
         blake3-digest contained file-version stave-condition stave-controls stave-doc
         stave-intent stave-locale stave-piece-names stave-records stave-schema stave-table stave-wording

@@ -154,6 +154,12 @@ impl Catalog {
             &mut issues,
         );
         c.issues = issues;
+        let placement = !it.layers.is_empty()
+            || !it.tears.is_empty()
+            || !it.finishes.is_empty()
+            || !it.passes.is_empty()
+            || it.renders.iter().any(|r| r.draws.is_some());
+        let mut groups = Vec::new();
         for m in &ex.meshes {
             let key = t.key(m.table);
             let explicit = declared.get(key).cloned().flatten();
@@ -207,20 +213,35 @@ impl Catalog {
             }
             for part in &m.components {
                 let alias = aliases.remove(&(key.to_owned(), part.number));
+                let mut labels = Vec::new();
                 for (i, run) in part.runs.iter().enumerate() {
-                    let name = match run.piece {
-                        Some(id) => match t.string(id) {
-                            Some(s) => s.into_owned(),
-                            None => continue,
-                        },
-                        None if i == 0 => format!("Part {}", part.number),
-                        None => format!("Part {}.{i:03}", part.number),
+                    let name = run.piece.and_then(|id| t.string(id)).unwrap_or_else(|| {
+                        if i == 0 {
+                            format!("Part {}", part.number).into()
+                        } else {
+                            format!("Part {}.{i:03}", part.number).into()
+                        }
+                    });
+                    c.pieces.insert(alias.clone(), name.to_string());
+                    let name = if placement {
+                        let owned = name.to_string();
+                        labels.push(name);
+                        owned
+                    } else {
+                        name.into_owned()
                     };
-                    c.pieces.insert(alias.clone(), name.clone());
                     c.owners.entry(name).or_default().insert(key.into());
+                }
+                if placement && !labels.is_empty() {
+                    groups.push(native::placement::Part {
+                        key: alias,
+                        number: part.number,
+                        pieces: labels,
+                    });
                 }
             }
         }
+        native::placement::check(it, c.complete.then_some(groups.as_slice()), &mut c.issues);
         c
     }
 
@@ -307,6 +328,7 @@ pub fn partial_references(
             issues.push(issue)
         }
     }
+    native::placement::check(it, None, &mut issues);
     links::pieces::<String>(it, active, None, |_| false, &mut issues);
     links::meshes(it, None, None, &mut issues);
     emit(issues, it, src, out);
@@ -315,10 +337,17 @@ pub fn partial_references(
 pub(crate) fn emit(issues: Vec<links::Issue>, it: &Intent<'_>, src: &Source<'_>, out: &mut Output) {
     use links::Level;
     for issue in issues {
+        if matches!(
+            issue.code,
+            "SHADER001" | "TEAR001" | "RESOURCE001" | "RENDER001" | "PASS001" | "PARAM001"
+        ) {
+            out.explained(it.tree.key_span(issue.at));
+            out.explained(issue.span);
+        }
         let location = src.at(issue.span);
         let name = it.key(issue.at);
         if issue.level == Level::Unknown {
-            if matches!(issue.code, "pieces" | "components") {
+            if matches!(issue.code, "pieces" | "components" | "placement") {
                 out.skip(issue.code, issue.message)
             } else {
                 let text = &src.text[location.start..location.end];

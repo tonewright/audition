@@ -103,6 +103,7 @@ version = "0.1.0-dev"
 dependencies = [
  "blake3",
  "contained",
+ "dxgi-family",
  "serde",
  "stave-condition",
  "stave-doc",
@@ -229,6 +230,11 @@ checksum = "792875f53bfca91efff5671af88fdc4e2522c9f2252002f23045316c3aaaba4f"
 dependencies = [
  "libc",
 ]
+
+[[package]]
+name = "dxgi-family"
+version = "0.1.0"
+source = "git+https://github.com/tonewright/tessitura?rev=303e2c717aa9558aaf7907f91226f0f434de7aca#303e2c717aa9558aaf7907f91226f0f434de7aca"
 
 [[package]]
 name = "equivalent"
