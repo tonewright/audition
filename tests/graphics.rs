@@ -445,3 +445,19 @@ fn pass_placement_needs_a_drawn_piece() {
         &["ON001"],
     );
 }
+
+#[test]
+fn repeated_guards_keep_each_register_and_its_location() {
+    let source =
+        "[option.Shoe]\nchoices=[0,1]\nkey='8'\n[piece.Cape]\nmaterial='Style'\n[material.Style]";
+    let rows = "[{when='Shoe is 1',value=1},{when='Shoe is 1',value=2}]";
+    let text = format!("{source}\nparams.w172={rows}\nparams.x172={rows}");
+    let report = Checker::new().check_files(&Mod(&text)).unwrap();
+    let errors: Vec<_> = report
+        .findings()
+        .iter()
+        .filter(|f| f.code == "ROWS001")
+        .map(|f| f.location.line)
+        .collect();
+    assert_eq!(errors, [9, 10]);
+}

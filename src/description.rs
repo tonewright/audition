@@ -219,6 +219,8 @@ pub(crate) fn check(
     }
     let mut issues = Vec::new();
     crate::native::resources::check(it, &mut issues);
+    // Registers often repeat long conditions. All rows here share one control namespace.
+    let guards = std::cell::RefCell::new(std::collections::HashMap::new());
     crate::native::shader::check(
         it,
         |key| {
@@ -229,9 +231,16 @@ pub(crate) fn check(
         },
         |at| {
             let text = it.string(at)?;
-            let (guard, doubts) =
-                stave_condition::read_doubted(&text, &controls.words, &controls.named).ok()?;
-            doubts.unknown.is_empty().then_some(guard)
+            guards
+                .borrow_mut()
+                .entry(text)
+                .or_insert_with_key(|text| {
+                    let (guard, doubts) =
+                        stave_condition::read_doubted(text, &controls.words, &controls.named)
+                            .ok()?;
+                    doubts.unknown.is_empty().then_some(guard)
+                })
+                .clone()
         },
         &mut issues,
     );
