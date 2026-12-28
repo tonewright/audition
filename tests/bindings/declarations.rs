@@ -1,0 +1,436 @@
+use super::*;
+
+case!(
+    removed_finish,
+    EXTRA,
+    "ON001",
+    8,
+    r#"[remove.Trim]
+mesh='main'
+replaces=[5]
+[finish.Oil]
+like='oil'
+on='Skirt'"#
+);
+case!(
+    instances_without_vertices,
+    "",
+    "LAYER001",
+    8,
+    r#"[material.Test]
+over='game'
+[layer.Trim]
+material='Test'
+on='4'
+instances=3"#
+);
+case!(
+    topology_without_vertices,
+    "",
+    "LAYER001",
+    8,
+    r#"[material.Test]
+over='game'
+[layer.Trim]
+material='Test'
+on='4'
+topology='strip'"#
+);
+case!(
+    vertices_overflow,
+    "",
+    "LAYER001",
+    8,
+    r#"[material.Test]
+over='game'
+[layer.Trim]
+material='Test'
+on='4'
+vertices=4294967296"#
+);
+case!(
+    placed_on_piece,
+    "",
+    "LAYER001",
+    7,
+    r#"[material.Test]
+over='game'
+[layer.Trim]
+material='Test'
+on='Cape'
+vertices=3
+topology='list'"#
+);
+case!(
+    shared_placed_material,
+    "",
+    "LAYER001",
+    9,
+    r#"[piece.Cape]
+material='Test'
+[material.Test]
+over='game'
+[layer.Trim]
+material='Test'
+on='4'
+vertices=3"#
+);
+case!(
+    opacity_with_blend,
+    "",
+    "LAYER001",
+    8,
+    r#"[material.Test]
+blend='alpha'
+[layer.Trim]
+material='Test'
+on='4'
+opacity=0.5"#
+);
+case!(
+    typed_overlap,
+    "",
+    "ROWS001",
+    9,
+    r#"[option.Shoe]
+choices=[0,1]
+key='8'
+[piece.Cape]
+material='Style'
+[material.Style]
+inputs.ps-t50=[{when='Shoe is 1',value={file='Details.buf',format='R32_UINT'}},{when='Shoe is 1',value={file='Other.buf',format='R32_UINT'}}]"#
+);
+case!(
+    conflict_before_typed_row,
+    "",
+    "ROWS001",
+    9,
+    r#"[option.Shoe]
+choices=[0,1]
+key='8'
+[piece.Cape]
+material='Style'
+[material.Style]
+inputs.ps-t50=[{when='Shoe is 1',value='Ink.dds'},{when='Shoe is 1',value='Other.dds'},{when='Shoe is 0',value={file='Details.buf',format='R32_UINT'}}]"#
+);
+case!(
+    picture_and_file_are_distinct,
+    "",
+    "ROWS001",
+    9,
+    r#"[option.Shoe]
+choices=[0,1]
+key='8'
+[piece.Cape]
+material='Style'
+[material.Style]
+inputs.ps-t50=[{when='Shoe is 1',value='foo'},{when='Shoe is 1',value='./foo'}]"#
+);
+case!(
+    bad_material_format,
+    "",
+    "INPUT001",
+    6,
+    r#"[piece.Cape]
+material='Style'
+[material.Style]
+inputs.ps-t50={file='Details.buf',format='Bad'}"#
+);
+case!(
+    bad_pass_format,
+    "",
+    "INPUT001",
+    10,
+    r#"[buffer.foo]
+rows=1
+[pass.B]
+runs='before Cape'
+threads={groups=[1,1,1]}
+into=['foo']
+hlsl='test.hlsl'
+inputs.cs-t3={file='Details.buf',format='Bad'}"#
+);
+case!(
+    bad_render_format,
+    "",
+    "INPUT001",
+    8,
+    r#"[texture.foo]
+size=[8,8]
+[render.A]
+into=['foo']
+hlsl='test.hlsl'
+inputs.ps-t3={file='Details.buf',format='Bad'}"#
+);
+case!(
+    typed_replacement,
+    "",
+    "INPUT001",
+    6,
+    r#"[render.A]
+replaces='Ink.dds'
+hlsl='test.hlsl'
+inputs.ps-t50={file='Details.buf',format='R32_UINT'}"#
+);
+case!(
+    worn_limit,
+    "",
+    "INPUT001",
+    6,
+    r#"[piece.Cape]
+material='Style'
+[material.Style]
+inputs.ps-t64={worn='lightmap'}"#
+);
+case!(
+    worn_vertex,
+    "",
+    "INPUT001",
+    6,
+    r#"[piece.Cape]
+material='Style'
+[material.Style]
+inputs.vs-t10={worn='lightmap'}"#
+);
+case!(
+    part_in_pass,
+    "",
+    "INPUT001",
+    10,
+    r#"[buffer.foo]
+rows=1
+[pass.B]
+runs='before Cape'
+threads={groups=[1,1,1]}
+into=['foo']
+hlsl='test.hlsl'
+inputs.cs-t3={game='ramp',part='4'}"#
+);
+case!(
+    missing_input_part,
+    "",
+    "INPUT001",
+    6,
+    r#"[piece.Cape]
+material='Style'
+[material.Style]
+inputs.ps-t50={game='ramp',part='NotHere'}"#
+);
+case!(
+    replacement_path,
+    "",
+    "PATH001",
+    4,
+    r#"[render.A]
+replaces='../Ink.dds'
+hlsl='test.hlsl'"#
+);
+case!(
+    render_input_path,
+    "",
+    "PATH001",
+    8,
+    r#"[texture.foo]
+size=[8,8]
+[render.A]
+into=['foo']
+hlsl='test.hlsl'
+inputs.ps-t10='../Ink.dds'"#
+);
+case!(
+    stated_input,
+    "",
+    "REGISTER001",
+    9,
+    r#"[texture.foo]
+size=[8,8]
+[render.A]
+into=['foo']
+hlsl='test.hlsl'
+inputs.ps-t50='Ink.dds'
+unknown=['ps-t50']"#
+);
+case!(
+    stated_input_alias,
+    "",
+    "REGISTER001",
+    9,
+    r#"[texture.foo]
+size=[8,8]
+[render.A]
+into=['foo']
+hlsl='test.hlsl'
+inputs.ps-t50='Ink.dds'
+unknown=['ps-t050']"#
+);
+case!(
+    stated_parameter,
+    "",
+    "REGISTER001",
+    7,
+    r#"[render.A]
+replaces='Ink.dds'
+hlsl='test.hlsl'
+params.w172=1
+unknown=['w172']"#
+);
+case!(
+    removed_wildcard,
+    EXTRA,
+    "",
+    0,
+    r#"[remove.Trim]
+mesh='main'
+replaces=[5]
+[material.Test]
+over='game'
+[layer.Trim]
+material='Test'
+on='*'"#
+);
+case!(plain, "", "", 0, r#""#);
+case!(
+    kept_piece,
+    EXTRA,
+    "",
+    0,
+    r#"[remove.5]
+[finish.Oil]
+like='oil'
+on='Cape'"#
+);
+case!(
+    placed_on_part,
+    "",
+    "",
+    0,
+    r#"[material.Test]
+over='game'
+[layer.Trim]
+material='Test'
+on='4'
+vertices=3
+topology='list'
+instances=1"#
+);
+case!(
+    layer_opacity,
+    "",
+    "",
+    0,
+    r#"[material.Test]
+over='game'
+[layer.Trim]
+material='Test'
+on='4'
+opacity=0.5"#
+);
+case!(
+    typed_composition,
+    "",
+    "",
+    0,
+    r#"[texture.foo]
+size=[8,8]
+[render.A]
+into=['foo']
+hlsl='test.hlsl'
+inputs.ps-t50={file='Details.buf',format='R32_UINT'}"#
+);
+case!(
+    worn_last,
+    "",
+    "",
+    0,
+    r#"[piece.Cape]
+material='Style'
+[material.Style]
+inputs.ps-t63={worn='lightmap'}"#
+);
+case!(
+    distinct_unknown,
+    "",
+    "",
+    0,
+    r#"[texture.foo]
+size=[8,8]
+[render.A]
+into=['foo']
+hlsl='test.hlsl'
+inputs.ps-t50='Ink.dds'
+unknown=['ps-t51']"#
+);
+case!(
+    typed_disjoint,
+    "",
+    "",
+    0,
+    r#"[option.Shoe]
+choices=[0,1]
+key='8'
+[piece.Cape]
+material='Style'
+[material.Style]
+inputs.ps-t50=[{when='Shoe is 1',value={file='Details.buf',format='R32_UINT'}},{when='Shoe is 0',value={file='Other.buf',format='R32_UINT'}}]"#
+);
+case!(
+    local_replacement,
+    "",
+    "",
+    0,
+    r#"[render.A]
+replaces='Ink.dds'
+hlsl='test.hlsl'
+inputs.ps-t50='Ink.dds'"#
+);
+case!(
+    typed_pass,
+    "",
+    "",
+    0,
+    r#"[buffer.foo]
+rows=1
+[pass.B]
+runs='before Cape'
+threads={groups=[1,1,1]}
+into=['foo']
+hlsl='test.hlsl'
+inputs.cs-t3={file='Details.buf',format='R32_UINT'}"#
+);
+case!(
+    typed_material,
+    "",
+    "",
+    0,
+    r#"[piece.Cape]
+material='Style'
+[material.Style]
+inputs.ps-t50={file='Details.buf',format='R32_UINT'}"#
+);
+case!(
+    pass_game,
+    "",
+    "",
+    0,
+    r#"[buffer.foo]
+rows=1
+[pass.B]
+runs='before Cape'
+threads={groups=[1,1,1]}
+into=['foo']
+hlsl='test.hlsl'
+inputs.cs-t3={game='ramp'}"#
+);
+case!(
+    conflict,
+    "",
+    "ROWS001",
+    9,
+    r#"[option.Shoe]
+choices=[0,1]
+key='8'
+[piece.Cape]
+material='Style'
+[material.Style]
+inputs.ps-t50=[{when='Shoe is 1',value='Ink.dds'},{when='Shoe is 1',value='Other.dds'}]"#
+);

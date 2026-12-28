@@ -27,7 +27,10 @@ pub(crate) fn check(
     target: Option<&crate::Target>,
     files: &dyn crate::Files,
     out: &mut Output,
-) -> std::collections::BTreeMap<stave_doc::Id, i32> {
+) -> (
+    std::collections::BTreeMap<stave_doc::Id, i32>,
+    crate::native::shader::References,
+) {
     if let Some(span) = crate::native::missing_id(it) {
         out.add(
             src.at(span),
@@ -218,10 +221,9 @@ pub(crate) fn check(
         }
     }
     let mut issues = Vec::new();
-    crate::native::resources::check(it, &mut issues);
     // Registers often repeat long conditions. All rows here share one control namespace.
-    let guards = std::cell::RefCell::new(std::collections::HashMap::new());
-    crate::native::shader::check(
+    let mut guards = std::collections::HashMap::new();
+    let bindings = crate::native::shader::check(
         it,
         |key| {
             controls
@@ -232,7 +234,6 @@ pub(crate) fn check(
         |at| {
             let text = it.string(at)?;
             guards
-                .borrow_mut()
                 .entry(text)
                 .or_insert_with_key(|text| {
                     let (guard, doubts) =
@@ -266,12 +267,5 @@ pub(crate) fn check(
         &mut issues,
     );
     crate::catalog::emit(issues, it, src, out);
-    for layer in &it.layers {
-        if let Some(at) = layer.opacity
-            && let Err(why) = crate::native::appearance::layer(&it.tree, at)
-        {
-            out.add(src.at(it.tree.span(at)), "OPACITY001", Error, why);
-        }
-    }
-    active
+    (active, bindings)
 }

@@ -1,51 +1,9 @@
 //! Match selectors against the inventory available to the reader.
 use crate::references::{Issue, Level};
+use crate::{layer, selection::Index};
 use stave_doc::{Id, Shape};
 use stave_intent::Intent;
-use stave_piece_names::{PartRef, Reference};
-
-/// Parse one authored spelling once for all candidate parts.
-pub struct Selector<'s> {
-    on: &'s str,
-    reference: Reference<'s>,
-}
-impl<'s> Selector<'s> {
-    pub fn new(on: &'s str) -> Self {
-        Self {
-            on,
-            reference: Reference::of(on),
-        }
-    }
-    fn whole(&self, part: PartRef<'_>) -> bool {
-        part.is(self.on) || self.reference.whole(part)
-    }
-
-    pub fn runs<'a>(
-        &'a self,
-        part: PartRef<'a>,
-        runs: impl Iterator<Item = Option<&'a str>> + 'a,
-    ) -> impl Iterator<Item = usize> + 'a {
-        let whole = self.whole(part);
-        runs.enumerate().filter_map(move |(i, label)| {
-            (whole || label.is_some_and(|label| self.reference.selects(part, label))).then_some(i)
-        })
-    }
-
-    /// The outer option denotes a match. A match with no run covers the whole part.
-    pub fn select<'a>(
-        &self,
-        part: PartRef<'_>,
-        runs: impl Iterator<Item = Option<&'a str>>,
-    ) -> Option<Option<usize>> {
-        if self.whole(part) {
-            return Some(None);
-        }
-        runs.enumerate().find_map(|(i, name)| {
-            name.filter(|label| self.reference.selects(part, label))
-                .map(|_| Some(i))
-        })
-    }
-}
+use std::collections::{BTreeMap, BTreeSet};
 
 pub fn names(it: &Intent<'_>, at: Id) -> Option<Vec<String>> {
     let tree = &it.tree;
@@ -85,35 +43,96 @@ pub fn slider(it: &Intent<'_>, key: &str, name: &str) -> Result<(), String> {
     ))
 }
 
-/// Evidence from a single exported component, before any renderer-specific placement.
-pub struct Part<'a> {
-    pub key: Option<String>,
-    pub number: u32,
-    pub pieces: Vec<std::borrow::Cow<'a, str>>,
+#[derive(Default)]
+pub struct Inventory {
+    pub index: Index<usize>,
+    pub worn: BTreeSet<String>,
+    pub owned: BTreeMap<usize, BTreeMap<String, bool>>,
 }
 
-pub fn check(it: &Intent<'_>, parts: Option<&[Part<'_>]>, issues: &mut Vec<Issue>) {
+#[derive(Clone, Copy)]
+enum Kind<'a> {
+    Layer(&'a stave_intent::Layer),
+    Finish,
+    Tear,
+    Pass,
+    Render,
+}
+impl Kind<'_> {
+    fn table(self) -> &'static str {
+        match self {
+            Self::Layer(_) => "layer",
+            Self::Finish => "finish",
+            Self::Tear => "tear",
+            Self::Pass => "pass",
+            Self::Render => "render",
+        }
+    }
+}
+
+/// Return accepted layer wearers and claimed sets of exported triangles.
+#[derive(Default)]
+pub struct Resolved {
+    pub worn: Vec<(usize, String)>,
+    pub claimed: BTreeSet<(usize, String)>,
+}
+
+pub fn check(
+    it: &Intent<'_>,
+    materials: &crate::materials::Materials,
+    inventory: Option<&Inventory>,
+    issues: &mut Vec<Issue>,
+) -> Resolved {
+    let mut resolved = Resolved::default();
     let t = &it.tree;
     let mut incomplete = false;
+    let mut used = BTreeSet::new();
+    if !it.layers.is_empty() {
+        let blended = crate::materials::blends(it, materials);
+        for l in &it.layers {
+            if let Some(material) = l.material.and_then(|id| it.string(id)) {
+                if l.vertices.is_none() {
+                    used.insert(material.clone());
+                }
+                if let Some(at) = l.opacity {
+                    let blends = blended.contains(material.as_ref());
+                    if let Err(why) = layer::opacity(it, at, &material, blends) {
+                        let mut issue =
+                            Issue::new(it, at, if blends { "LAYER001" } else { "OPACITY001" }, why);
+                        issue.span = t.span(at);
+                        issues.push(issue);
+                    }
+                }
+            }
+        }
+    }
     let tables = it
         .layers
         .iter()
-        .map(|l| ("layer", l.table, l.on))
+        .map(|l| (Kind::Layer(l), l.table, l.on))
         .chain(
             it.finishes
                 .iter()
-                .map(|&at| ("finish", at, t.get(at, "on"))),
+                .map(|&at| (Kind::Finish, at, t.get(at, "on"))),
         )
-        .chain(it.tears.iter().map(|&at| ("tear", at, t.get(at, "on"))))
-        .chain(it.passes.iter().map(|p| ("pass", p.table, p.runs)))
+        .chain(it.tears.iter().map(|&at| (Kind::Tear, at, t.get(at, "on"))))
+        .chain(it.passes.iter().map(|p| (Kind::Pass, p.table, p.runs)))
         .chain(
             it.renders
                 .iter()
                 .filter(|r| r.draws.is_some())
-                .map(|r| ("render", r.table, r.draws)),
+                .map(|r| (Kind::Render, r.table, r.draws)),
         );
     for (kind, table, on) in tables {
-        if kind == "finish" {
+        if let Kind::Layer(l) = kind
+            && let Err((id, why)) = layer::geometry(it, l)
+        {
+            let mut issue = Issue::new(it, id, "LAYER001", why);
+            issue.span = t.span(id);
+            issues.push(issue);
+            continue;
+        }
+        if matches!(kind, Kind::Finish) {
             for key in ["strength", "mirror"] {
                 if let Some(at) = t.get(table, key)
                     && let Some(name) = it.string(at)
@@ -125,7 +144,7 @@ pub fn check(it: &Intent<'_>, parts: Option<&[Part<'_>]>, issues: &mut Vec<Issue
                 }
             }
         }
-        if kind == "tear"
+        if matches!(kind, Kind::Tear)
             && let Err((id, why)) = crate::tear::read(it, table)
         {
             let mut issue = Issue::new(it, id, "TEAR001", why);
@@ -135,7 +154,7 @@ pub fn check(it: &Intent<'_>, parts: Option<&[Part<'_>]>, issues: &mut Vec<Issue
             issues.push(issue);
         }
         let (at, names) = match on {
-            Some(at) if kind == "pass" => {
+            Some(at) if matches!(kind, Kind::Pass) => {
                 let Ok(name) = crate::resources::run_target(it, at) else {
                     continue;
                 };
@@ -145,10 +164,10 @@ pub fn check(it: &Intent<'_>, parts: Option<&[Part<'_>]>, issues: &mut Vec<Issue
                 let Some(names) = names(it, at) else { continue };
                 (at, names)
             }
-            None if kind == "finish" => (table, vec!["*".into()]),
+            None if matches!(kind, Kind::Finish) => (table, vec!["*".into()]),
             None => continue,
         };
-        let Some(parts) = parts else {
+        let Some(inv) = inventory else {
             if !incomplete {
                 let mut issue = Issue::new(
                     it,
@@ -170,32 +189,40 @@ pub fn check(it: &Intent<'_>, parts: Option<&[Part<'_>]>, issues: &mut Vec<Issue
             } else {
                 at
             };
-            let selector = Selector::new(&name);
-            let single = kind == "layer";
-            let mut selected = parts.iter().enumerate().filter_map(|(i, p)| {
-                selector
-                    .select(
-                        PartRef::numbered(p.key.as_deref(), p.number),
-                        p.pieces.iter().map(|s| Some(s.as_ref())),
-                    )
-                    .map(|_| i)
-            });
+            let selected = inv.index.targets(&name);
+            let mut code = "ON001";
             let checked = match kind {
-                "render" => drawing.add(&name, selected),
-                "pass" => pass_target(&name, &mut selected).map(|_| ()),
-                _ => cardinality(
-                    &name,
-                    if single {
-                        selected.count()
-                    } else {
-                        usize::from(selected.next().is_some())
-                    },
-                    single,
-                ),
+                Kind::Render => drawing.add(&name, selected.into_iter().map(|(i, _)| i)),
+                Kind::Pass => pass_target(&name, selected.into_iter()).map(|_| ()),
+                Kind::Layer(l) => layer(&name, selected).and_then(|(part, run)| {
+                    let Some(material) = l.material.and_then(|id| it.string(id)) else {
+                        return Ok(());
+                    };
+                    code = "LAYER001";
+                    let label = it.key(table);
+                    let own = inv.owned.get(&part).and_then(|m| m.get(label)).copied();
+                    if own.is_some() {
+                        resolved.claimed.insert((part, label.to_owned()));
+                    }
+                    layer::surface(
+                        &name,
+                        run.is_some(),
+                        l.vertices.is_some(),
+                        own,
+                        &material,
+                        || used.contains(&material) || inv.worn.contains(material.as_ref()),
+                    )
+                    .map(|_| resolved.worn.push((part, material.into_owned())))
+                }),
+                Kind::Finish | Kind::Tear => cardinality(&name, selected.len(), false),
             };
             if let Err(why) = checked {
-                let mut issue =
-                    Issue::new(it, id, "ON001", format!("[{kind}.{}] {why}", it.key(table)));
+                let mut issue = Issue::new(
+                    it,
+                    id,
+                    code,
+                    format!("[{}.{}] {why}", kind.table(), it.key(table)),
+                );
                 if on.is_some() {
                     issue.span = t.span(id);
                 }
@@ -203,6 +230,7 @@ pub fn check(it: &Intent<'_>, parts: Option<&[Part<'_>]>, issues: &mut Vec<Issue
             }
         }
     }
+    resolved
 }
 
 pub fn pass_target<T>(name: &str, mut matches: impl Iterator<Item = T>) -> Result<T, String> {

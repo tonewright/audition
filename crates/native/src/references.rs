@@ -11,12 +11,21 @@ pub enum Level {
     Unknown,
 }
 
+/// Effect on the resolved declaration, independent of host wording.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Effect {
+    None,
+    Ignored,
+    EndOfChain,
+}
+
 /// The table or value a host can attach to its source map, and the precise author span.
 #[derive(Debug)]
 pub struct Issue {
     pub at: Id,
     pub span: Span,
     pub level: Level,
+    pub effect: Effect,
     pub code: &'static str,
     pub message: String,
     pub related: Vec<Issue>,
@@ -29,11 +38,17 @@ impl Issue {
             at,
             span: it.tree.key_span(at),
             level: Level::Error,
+            effect: Effect::None,
             code,
             message,
             related: Vec::new(),
             suggestion: None,
         }
+    }
+
+    pub(crate) fn ignored(mut self) -> Self {
+        self.effect = Effect::Ignored;
+        self
     }
 
     pub(crate) fn advice(mut self) -> Self {

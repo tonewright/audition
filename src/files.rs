@@ -16,6 +16,12 @@ pub trait Files {
     fn text(&self, path: &str) -> io::Result<String>;
     fn size(&self, path: &str) -> io::Result<u64>;
 
+    /// Whether a compiled stage named by the export is usable without its source.
+    /// Return None when the host cannot establish availability.
+    fn compiled_shader(&self, _key: &str, _stage: &str) -> Option<bool> {
+        None
+    }
+
     /// Supply the complete vocabulary for this exact snapshot when the host
     /// resolved the game and object externally. An explicit matching target takes precedence.
     fn figures(&self) -> Option<crate::Figures> {

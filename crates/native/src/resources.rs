@@ -59,12 +59,12 @@ fn resource(
             it,
             at,
             "RESOURCE001",
-            format!("[{kind}.{}]'s {why}, and is read past", it.key(table)),
+            format!("[{kind}.{}]'s {why}", it.key(table)),
         );
         if at != table {
             issue.span = it.tree.span(at)
         }
-        issues.push(issue);
+        issues.push(issue.ignored());
     };
     let size = size.map_err(|(at, why)| fail(at, why)).ok();
     let format = if let Some(at) = format {
@@ -241,10 +241,8 @@ impl Inventory {
                     !self.textures.contains_key(name) && self.passes.contains(name)
                 };
                 if entry.is_some() && !written {
-                    let why = format!(
-                        "[{kind}.{name}] is written by no `[pass]` or `[render]`, and is read past"
-                    );
-                    issues.push(Issue::new(it, *at, "RESOURCE002", why));
+                    let why = format!("[{kind}.{name}] is written by no `[pass]` or `[render]`");
+                    issues.push(Issue::new(it, *at, "RESOURCE002", why).ignored());
                 }
             }
         }
@@ -252,7 +250,7 @@ impl Inventory {
 }
 
 /// Check the declared graph without attempting shader compilation or allocation.
-pub fn check(it: &Intent<'_>, issues: &mut Vec<Issue>) {
+pub fn check(it: &Intent<'_>, refs: &mut crate::shader::References, issues: &mut Vec<Issue>) {
     let mut catalog = Inventory::read(it, issues);
     let report = |at, code, what| {
         let mut issue = Issue::new(it, at, code, what);
@@ -266,20 +264,36 @@ pub fn check(it: &Intent<'_>, issues: &mut Vec<Issue>) {
             continue;
         }
         let settings = crate::render::settings(it, r, &mut fault);
-        let stages = r.hlsl.map(|at| {
-            crate::shader::render_stages(
+        if r.into.is_none()
+            && let Some(id) = r.replaces
+            && let Err(err) = refs.file(it, id, true, None)
+        {
+            issues.push(err.issue(it))
+        }
+        let mut valid = false;
+        if let Some(at) = r.hlsl {
+            let (vs, ps) = crate::shader::render_stages(
                 it,
                 at,
                 &mut |id, why| issues.push(report(id, "SHADER001", why)),
-                |id, _| contained::inside(&it.string(id)?).ok(),
-            )
-        });
+                |id, _| it.string(id).map(|_| id),
+            );
+            valid = vs.is_some() && ps.is_some();
+            for (stage, source) in [("vs", vs), ("ps", ps)] {
+                if let Some(id) = source
+                    && let Err(err) = refs.file(it, id, true, Some(stage))
+                {
+                    issues.push(err.issue(it));
+                    valid = false;
+                }
+            }
+        }
         if let Some(at) = r.into
             && let Some(names) = catalog.render(it, at, |name, _, _| Ok(name), &mut |id, why| {
                 issues.push(report(id, "OUTPUT001", why))
             })
             && settings.is_some()
-            && matches!(stages, Some((Some(_), Some(_))))
+            && valid
         {
             catalog.record_render(names)
         }
@@ -295,6 +309,11 @@ pub fn check(it: &Intent<'_>, issues: &mut Vec<Issue>) {
                 .map_err(|why| issues.push(report(id, "PASS001", why.into())))
                 .ok()
         });
+        let shader = pass.hlsl.and_then(|id| {
+            refs.file(it, id, true, Some("cs"))
+                .map_err(|err| issues.push(err.issue(it)))
+                .ok()
+        });
         if let Some(at) = pass.into
             && let Some(names) =
                 catalog.pass(it, at, |name, _| Ok(name.to_owned()), &mut |id, why| {
@@ -302,10 +321,7 @@ pub fn check(it: &Intent<'_>, issues: &mut Vec<Issue>) {
                 })
             && groups.is_some()
             && runs.is_some()
-            && pass
-                .hlsl
-                .and_then(|at| contained::inside(&it.string(at)?).ok())
-                .is_some()
+            && shader.is_some()
         {
             catalog.record_pass(names)
         }

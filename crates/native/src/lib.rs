@@ -282,6 +282,8 @@ pub mod decoded;
 
 pub mod appearance;
 pub mod card;
+pub mod input;
+pub mod layer;
 pub mod materials;
 pub mod models;
 pub mod parts;
@@ -290,5 +292,6 @@ pub mod references;
 pub mod placement;
 pub mod render;
 pub mod resources;
+pub mod selection;
 pub mod shader;
 pub mod tear;

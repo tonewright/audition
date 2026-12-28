@@ -38,44 +38,41 @@ pub fn read(it: &Intent<'_>, issues: &mut Vec<Issue>) -> Materials {
         let over = m.over.and_then(|id| it.string(id));
         let why = if name == OWN {
             Some(format!(
-                "{} states `{name}`, the base a material's `over` names for the roles of what wears it, and is read past",
+                "{} states `{name}`, the base a material's `over` names for the roles of what wears it",
                 head()
             ))
         } else if reserved(name) {
             Some(format!(
-                "{} states the built-in `{name}`, which is the game's own, and is read past",
+                "{} states the built-in `{name}`, which is the game's own",
                 head()
             ))
         } else if name.contains('/') {
             Some(format!(
-                "{} has a `/` in its name, which only a piece's name takes, and is read past",
+                "{} has a `/` in its name, which only a piece's name takes",
                 head()
             ))
         } else if m.over.is_some() && over.is_none() {
-            Some(format!(
-                "{}'s `over` is not a material's name, and is read past",
-                head()
-            ))
+            Some(format!("{}'s `over` is not a material's name", head()))
         } else {
             None
         };
         if let Some(why) = why {
-            issues.push(Issue::new(it, m.table, "REF005", why));
+            issues.push(Issue::new(it, m.table, "REF005", why).ignored());
             continue;
         }
         let like = m.like.and_then(|id| it.string(id));
         if let Some(at) = m.like
             && like.is_none()
         {
-            issues.push(Issue::new(
-                it,
-                at,
-                "REF005",
-                format!(
-                    "{}'s `like` is not a material's name, and is read past",
-                    head()
-                ),
-            ));
+            issues.push(
+                Issue::new(
+                    it,
+                    at,
+                    "REF005",
+                    format!("{}'s `like` is not a material's name", head()),
+                )
+                .ignored(),
+            );
         }
         materials.insert(
             name.to_owned(),
@@ -96,18 +93,19 @@ pub fn read(it: &Intent<'_>, issues: &mut Vec<Issue>) -> Materials {
                 .into_iter()
                 .map(|name| {
                     let m = materials.get_mut(&name).unwrap();
-                    let end = if relation == "like" {
+                    let effect = if relation == "like" {
                         m.cyclic = true;
-                        "is read past"
+                        crate::references::Effect::Ignored
                     } else {
-                        "ends there"
+                        crate::references::Effect::EndOfChain
                     };
                     let mut issue = Issue::new(
                         it,
                         m.table,
                         "REF002",
-                        format!("[material.{name}]'s `{relation}` chain returns to it, and {end}"),
+                        format!("[material.{name}]'s `{relation}` chain returns to it"),
                     );
+                    issue.effect = effect;
                     issue.span = it.tree.span(it.tree.get(m.table, relation).unwrap());
                     issue
                 })
@@ -314,4 +312,66 @@ enum Role {
     Wear,
     Like,
     Over,
+}
+
+/// Resolve piece overrides before the run's export and the component's fallback.
+pub struct Overrides<'a>(stave_piece_names::Statements<'a, String>);
+impl<'a> Overrides<'a> {
+    pub fn read(it: &'a Intent<'_>) -> Self {
+        Self(stave_piece_names::Statements::of(
+            it.pieces
+                .iter()
+                .filter_map(|p| Some((it.key(p.table), it.string(p.material?)?.into_owned()))),
+        ))
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    pub fn resolve<'s>(
+        &'s self,
+        part: Option<&str>,
+        piece: &str,
+        exported: Option<&'s str>,
+        defined: impl Fn(&str) -> bool,
+    ) -> Option<&'s str> {
+        self.0
+            .for_piece(part, piece)
+            .into_iter()
+            .flatten()
+            .next()
+            .map(String::as_str)
+            .filter(|m| defined(m))
+            .or_else(|| exported.filter(|m| defined(m)))
+    }
+}
+
+/// Parent first, following each local inheritance edge once without recursion.
+pub fn order(materials: &Materials) -> Vec<&str> {
+    let mut done = BTreeSet::new();
+    let mut order = Vec::with_capacity(materials.len());
+    for name in materials.keys() {
+        let start = order.len();
+        let mut next = Some(name.as_str());
+        while let Some(key) = next
+            && let Some(m) = materials.get(key)
+            && done.insert(key)
+        {
+            order.push(key);
+            next = m.parent();
+        }
+        order[start..].reverse();
+    }
+    order
+}
+
+pub(crate) fn blends<'a>(it: &Intent<'_>, materials: &'a Materials) -> BTreeSet<&'a str> {
+    let mut result = BTreeSet::new();
+    for name in order(materials) {
+        let m = &materials[name];
+        if it.tree.get(m.table, "blend").is_some() || m.parent().is_some_and(|p| result.contains(p))
+        {
+            result.insert(name);
+        }
+    }
+    result
 }

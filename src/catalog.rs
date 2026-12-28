@@ -1,3 +1,6 @@
+mod diagnostics;
+pub(crate) use diagnostics::emit;
+
 use crate::native::{materials, parts, references as links};
 use crate::{
     Severity::Error,
@@ -53,7 +56,15 @@ impl Catalog {
         c
     }
 
-    pub fn read(it: &Intent<'_>, ex: &Export, t: &Tree<'_>, active: &BTreeMap<Id, i32>) -> Self {
+    pub fn read(
+        it: &Intent<'_>,
+        ex: &Export,
+        t: &Tree<'_>,
+        active: &BTreeMap<Id, i32>,
+        mut requests: Vec<native::shader::Part>,
+        record: &Source<'_>,
+        out: &mut Output,
+    ) -> Self {
         let mut c = Self::default();
         let declared: BTreeMap<_, _> = it
             .meshes
@@ -159,8 +170,24 @@ impl Catalog {
             || !it.finishes.is_empty()
             || !it.passes.is_empty()
             || it.renders.iter().any(|r| r.draws.is_some());
-        let mut groups = Vec::new();
-        for m in &ex.meshes {
+        let hidden = native::selection::removed(it, only);
+        let mut inventory = native::placement::Inventory::default();
+        let mut owners = Vec::new();
+        let mut triangles = Vec::new();
+        let wearing = !requests.is_empty() || it.layers.iter().any(|l| l.vertices.is_some());
+        let overrides = wearing.then(|| materials::Overrides::read(it));
+        let mut fallback = BTreeMap::new();
+        if wearing {
+            for part in &it.components {
+                if let Some(name) = part.material.and_then(|id| it.string(id))
+                    && materials.get(name.as_ref()).is_some_and(|m| m.drawn)
+                {
+                    fallback.insert(it.key(part.table), name);
+                }
+            }
+        }
+        let mut slots = native::input::Parts::default();
+        for (mesh, m) in ex.meshes.iter().enumerate() {
             let key = t.key(m.table);
             let explicit = declared.get(key).cloned().flatten();
             let position = m
@@ -211,9 +238,49 @@ impl Catalog {
                     None => c.shape_incomplete = true,
                 }
             }
-            for part in &m.components {
+            let names = wearing.then(|| {
+                m.materials
+                    .iter()
+                    .map(|&a| t.key(a))
+                    .collect::<BTreeSet<_>>()
+            });
+            for (slot, part) in m.components.iter().enumerate() {
                 let alias = aliases.remove(&(key.to_owned(), part.number));
+                if !requests.is_empty() {
+                    slots.insert(mesh, alias.as_deref(), part.number, slot as u32);
+                }
                 let mut labels = Vec::new();
+                let visible = m.vertices.is_some()
+                    && !hidden
+                        .get(key)
+                        .is_some_and(|ids| ids.contains(&part.number));
+                let eligible = placement && visible;
+                let ordinal = owners.len();
+                if let Some(layers) = t.get(part.table, "layers") {
+                    for item in t.children(layers) {
+                        let Some(id) = t.get(item, "layer") else {
+                            continue;
+                        };
+                        let Some(layer) = t.string(id) else { continue };
+                        let Some(at) = t.get(item, "at").filter(|&at| t.len(at) == 2) else {
+                            continue;
+                        };
+                        if !t.children(at).all(|n| t.integer(n).is_some()) {
+                            continue;
+                        }
+                        let source = t.get(item, "source").is_none_or(|id| {
+                            t.string(id)
+                                .is_some_and(|s| m.sources.iter().any(|&a| t.key(a) == s))
+                        });
+                        inventory
+                            .owned
+                            .entry(ordinal)
+                            .or_default()
+                            .entry(layer.to_string())
+                            .or_insert(source);
+                        triangles.push((ordinal, layer, id, part.number, key));
+                    }
+                }
                 for (i, run) in part.runs.iter().enumerate() {
                     let name = run.piece.and_then(|id| t.string(id)).unwrap_or_else(|| {
                         if i == 0 {
@@ -222,8 +289,31 @@ impl Catalog {
                             format!("Part {}.{i:03}", part.number).into()
                         }
                     });
+                    if visible && let Some(overrides) = &overrides {
+                        let exported = run.material.and_then(|id| t.string(id));
+                        let defined = |n: &str| {
+                            materials::BUILT_IN.contains(&n)
+                                || materials.contains_key(n)
+                                || names.as_ref().is_some_and(|names| names.contains(n))
+                        };
+                        let worn = overrides
+                            .resolve(alias.as_deref(), &name, exported.as_deref(), defined)
+                            .or_else(|| {
+                                alias
+                                    .as_deref()
+                                    .and_then(|k| fallback.get(k).map(|s| s.as_ref()))
+                            });
+                        if let Some(mat) = worn {
+                            if !requests.is_empty() {
+                                slots.wear(mesh, mat);
+                            }
+                            if placement {
+                                inventory.worn.insert(mat.to_owned());
+                            }
+                        }
+                    }
                     c.pieces.insert(alias.clone(), name.to_string());
-                    let name = if placement {
+                    let name = if eligible {
                         let owned = name.to_string();
                         labels.push(name);
                         owned
@@ -232,16 +322,51 @@ impl Catalog {
                     };
                     c.owners.entry(name).or_default().insert(key.into());
                 }
-                if placement && !labels.is_empty() {
-                    groups.push(native::placement::Part {
-                        key: alias,
-                        number: part.number,
-                        pieces: labels,
-                    });
+                if eligible {
+                    inventory.index.insert(
+                        ordinal,
+                        alias.as_deref(),
+                        part.number,
+                        labels.iter().map(|v| Some(v.as_ref())),
+                    );
+                }
+                if placement || inventory.owned.contains_key(&ordinal) {
+                    owners.push(mesh);
                 }
             }
         }
-        native::placement::check(it, c.complete.then_some(groups.as_slice()), &mut c.issues);
+        let resolved = native::placement::check(
+            it,
+            &materials,
+            c.complete.then_some(&inventory),
+            &mut c.issues,
+        );
+        if !requests.is_empty() {
+            for (part, material) in resolved.worn {
+                slots.wear(owners[part], &material);
+            }
+            native::shader::inherit(&materials, &mut requests, |name, register| {
+                it.tree
+                    .get(materials[name].table, "inputs")
+                    .is_some_and(|at| {
+                        it.tree
+                            .entries(at)
+                            .any(|(key, _)| native::input::same_slot(key, register))
+                    })
+            });
+            slots.check(it, &requests, c.complete, &mut c.issues);
+        }
+        let mut claimed = resolved.claimed;
+        for (part, layer, id, number, mesh) in triangles {
+            if !claimed.remove(&(part, layer.to_string())) {
+                out.add(
+                    record.at(t.span(id)),
+                    "LAYER001",
+                    Error,
+                    native::layer::unclaimed(&layer, number, mesh),
+                );
+            }
+        }
         c
     }
 
@@ -328,70 +453,8 @@ pub fn partial_references(
             issues.push(issue)
         }
     }
-    native::placement::check(it, None, &mut issues);
+    native::placement::check(it, &materials, None, &mut issues);
     links::pieces::<String>(it, active, None, |_| false, &mut issues);
     links::meshes(it, None, None, &mut issues);
     emit(issues, it, src, out);
-}
-
-pub(crate) fn emit(issues: Vec<links::Issue>, it: &Intent<'_>, src: &Source<'_>, out: &mut Output) {
-    use links::Level;
-    for issue in issues {
-        if matches!(
-            issue.code,
-            "SHADER001" | "TEAR001" | "RESOURCE001" | "RENDER001" | "PASS001" | "PARAM001"
-        ) {
-            out.explained(it.tree.key_span(issue.at));
-            out.explained(issue.span);
-        }
-        let location = src.at(issue.span);
-        let name = it.key(issue.at);
-        if issue.level == Level::Unknown {
-            if matches!(issue.code, "pieces" | "components" | "placement") {
-                out.skip(issue.code, issue.message)
-            } else {
-                let text = &src.text[location.start..location.end];
-                let kind = if issue.code == "REF003" {
-                    "UncheckedMaterial"
-                } else {
-                    "UncheckedMesh"
-                };
-                out.skip(
-                    "references",
-                    format!(
-                        "Insufficient context for {text:?} at line {} ({kind}).",
-                        location.line
-                    ),
-                );
-            }
-            continue;
-        }
-        let message = match issue.code {
-            "REF001" => format!(
-                "Unused material {}.",
-                &src.text[location.start..location.end]
-            ),
-            "PIECE001" => format!("No exported piece matches {name:?}."),
-            "WEAR001" => {
-                format!("No part or exported piece named {name:?} can wear this assignment.")
-            }
-            _ => issue.message,
-        };
-        let advice = issue.level == Level::Advice;
-        let finding = out.add(
-            location,
-            issue.code,
-            if advice {
-                crate::Severity::Warning
-            } else {
-                Error
-            },
-            message,
-        );
-        if advice {
-            finding.category = crate::Category::Advice
-        }
-        finding.suggestion = issue.suggestion;
-        finding.related = issue.related.into_iter().map(|v| src.at(v.span)).collect();
-    }
 }

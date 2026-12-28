@@ -213,25 +213,21 @@ fn failed_bindings_cannot_partially_commit_writers() {
 
 #[test]
 fn placement_requires_evidence_and_preserves_each_selector_span() {
-    use audition::native::placement::{self, Part};
+    use audition::native::placement;
     let text = "format=98\nid='example'\n[finish.a]\nlike='oil'\non=['4/Cape','4/*','Gone']";
     let it = Intent::read(text);
     let mut issues = Vec::new();
-    placement::check(&it, None, &mut issues);
+    placement::check(&it, &Default::default(), None, &mut issues);
     assert_eq!(issues.len(), 1);
     assert_eq!(issues[0].level, references::Level::Unknown);
     issues.clear();
-    let part = Part {
-        key: None,
-        number: 4,
-        pieces: vec!["Cape".into()],
-    };
-    placement::check(&it, Some(&[part]), &mut issues);
+    let mut inv = placement::Inventory::default();
+    inv.index.insert(0, None, 4, [Some("Cape")].into_iter());
+    placement::check(&it, &Default::default(), Some(&inv), &mut issues);
     assert_eq!(issues.len(), 1);
     let span = issues[0].span;
     assert_eq!(&text[span.from as usize..span.to as usize], "'Gone'");
-    let export =
-        "export=35\n[mesh.main]\n[mesh.main.component.4]\nruns=[{piece='Cape',at=[0,3]}]\n";
+    let export = "export=35\n[mesh.main]\nvertices=3\n[mesh.main.component.4]\nruns=[{piece='Cape',at=[0,3]}]\n";
     let report = Checker::new().check_files(&Snapshot(text, export)).unwrap();
     let mut targets = report.findings().iter().filter(|f| f.code == "ON001");
     let at = &targets.next().unwrap().location;
@@ -244,7 +240,7 @@ fn layer_cardinality_uses_drawn_components() {
     let text = "format=98\nid='example'\n[material.Test]\nover='game'\n[layer.Trim]\nmaterial='Test'\non='*'";
     for (runs, ambiguous) in [("[]", false), ("[{piece='Trim',at=[0,3]}]", true)] {
         let export = format!(
-            "export=35\n[mesh.main]\n[mesh.main.component.4]\nruns=[{{piece='Cape',at=[0,3]}}]\n[mesh.main.component.5]\nruns={runs}"
+            "export=35\n[mesh.main]\nvertices=3\n[mesh.main.component.4]\nruns=[{{piece='Cape',at=[0,3]}}]\n[mesh.main.component.5]\nruns={runs}"
         );
         let report = Checker::new()
             .check_files(&Snapshot(text, &export))

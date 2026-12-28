@@ -18,8 +18,9 @@ struct Entry {
     sites: Vec<Location>,
 }
 
-enum Use {
+enum Use<'a> {
     Texture,
+    Shader(&'a mut dyn FnMut() -> Option<bool>),
     Buffer,
     Model(Model),
 }
@@ -40,7 +41,7 @@ impl<'a> Assets<'a> {
         &mut self,
         base: &str,
         name: &str,
-        usage: Use,
+        usage: Use<'_>,
         at: impl Fn() -> Location,
         out: &mut Output,
     ) -> Option<u64> {
@@ -85,6 +86,16 @@ impl<'a> Assets<'a> {
                 }
             });
         match (entry.problem, usage) {
+            (Some(native::FileProblem::Missing), Use::Shader(compiled)) => match compiled() {
+                Some(true) => {}
+                Some(false) => entry.sites.push(at()),
+                None => out.skip(
+                    "shader",
+                    format!(
+                        "Source {name:?} is missing and compiled stage availability is unknown."
+                    ),
+                ),
+            },
             (Some(native::FileProblem::Missing), Use::Model(Model::Deferred)) => {}
             (Some(native::FileProblem::Missing), Use::Model(Model::Unverified)) => {
                 out.advise(
@@ -120,6 +131,60 @@ impl<'a> Assets<'a> {
             finding.path = Some(path);
             finding.library_relative = shared;
             finding.related = sites.collect();
+        }
+    }
+
+    pub fn bindings(
+        &mut self,
+        it: &Intent<'_>,
+        src: &Source<'_>,
+        refs: &native::shader::References,
+        export: Option<(&Export, &Tree<'_>)>,
+        out: &mut Output,
+    ) {
+        if refs.files.is_empty() {
+            return;
+        }
+        let mut compiled = BTreeMap::new();
+        if let Some((ex, t)) = export {
+            for &table in &ex.shaders {
+                let Some(path) = contained::local(t.key(table)).ok() else {
+                    continue;
+                };
+                let name = contained::inside(path).unwrap_or_else(|_| path.replace('\\', "/"));
+                for (stage, id) in t.entries(table) {
+                    if let Some(key) = t.string(id).filter(|s| native::shader::compiled_key(s)) {
+                        compiled
+                            .entry(name.clone())
+                            .or_insert_with(BTreeMap::new)
+                            .insert(stage, key);
+                    }
+                }
+            }
+        }
+        let mut known = BTreeMap::new();
+        let files = self.files;
+        for file in &refs.files {
+            let mut available = || {
+                let Some(stage) = file.stage else {
+                    return Some(false);
+                };
+                let Some(key) = compiled
+                    .get(&file.path)
+                    .and_then(|stages| stages.get(stage))
+                else {
+                    return Some(false);
+                };
+                *known
+                    .entry((key, stage))
+                    .or_insert_with(|| files.compiled_shader(key, stage))
+            };
+            let usage = if file.stage.is_some() {
+                Use::Shader(&mut available)
+            } else {
+                Use::Buffer
+            };
+            self.inspect("", &file.path, usage, || src.at(it.tree.span(file.at)), out);
         }
     }
 

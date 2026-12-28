@@ -1,5 +1,8 @@
 //! Native shader stage selection and conditional parameter values.
-use crate::references::Issue;
+use crate::{
+    input::{self, Scope, Value},
+    references::Issue,
+};
 use stave_doc::{Id, Shape};
 use stave_intent::Intent;
 use tacet::{Condition, Rows};
@@ -56,18 +59,24 @@ pub fn rows<T: PartialEq>(
         return value(at, fault).map(Rows::always);
     }
     let mut resolved = Vec::with_capacity(t.len(at));
+    let mut complete = true;
     for row in t.children(at) {
         let (Some(when), Some(held)) = (t.get(row, "when"), t.get(row, "value")) else {
             fault(
                 row,
                 format!("`{key}` has a row that is not `{{ when, value }}`"),
             );
-            return None;
+            complete = false;
+            continue;
         };
         let guard = condition(when)
             .map_err(|why| fault(when, format!("`{key}`'s `when` {why}")))
-            .ok()??;
-        resolved.push((guard, value(held, fault)?));
+            .ok()
+            .flatten();
+        match (guard, value(held, fault)) {
+            (Some(guard), Some(value)) => resolved.push((guard, value)),
+            _ => complete = false,
+        }
     }
     let rows = Rows::of(resolved);
     if rows.is_none() {
@@ -76,7 +85,7 @@ pub fn rows<T: PartialEq>(
             format!("`{key}` has rows of different values that hold at one state"),
         );
     }
-    rows
+    rows.filter(|_| complete)
 }
 
 /// A single file supplies vertex and pixel stages. A stage table can explicitly
@@ -140,103 +149,263 @@ pub fn render_stages<T: Clone, F: FnMut(Id, String)>(
     }
 }
 
-/// Check authored parameters before the host translates them into registers.
+/// Evidence needed after declarations are bound, before accessing assets or mesh data.
+#[derive(Default)]
+pub struct References {
+    pub files: Vec<File>,
+    pub parts: Vec<Part>,
+}
+pub struct File {
+    pub at: Id,
+    pub path: String,
+    pub stage: Option<&'static str>,
+}
+#[derive(Clone)]
+pub struct Part {
+    pub at: Id,
+    pub material: String,
+    pub register: String,
+    pub name: String,
+    pub row: usize,
+}
+
+/// Copy part requests only where a child inherits the actual register.
+pub fn inherit(
+    materials: &crate::materials::Materials,
+    parts: &mut Vec<Part>,
+    states: impl Fn(&str, &str) -> bool,
+) {
+    if parts.is_empty() {
+        return;
+    }
+    let mut by_name = std::collections::BTreeMap::<String, Vec<usize>>::new();
+    for (i, p) in parts.iter().enumerate() {
+        by_name.entry(p.material.clone()).or_default().push(i)
+    }
+    for name in crate::materials::order(materials) {
+        let Some(parent) = materials[name].parent() else {
+            continue;
+        };
+        let Some(indices) = by_name.get(parent) else {
+            continue;
+        };
+        let start = parts.len();
+        for &i in indices {
+            let p = &parts[i];
+            if !states(name, &p.register) {
+                parts.push(Part {
+                    material: name.to_owned(),
+                    ..p.clone()
+                });
+            }
+        }
+        if parts.len() > start {
+            by_name
+                .entry(name.to_owned())
+                .or_default()
+                .extend(start..parts.len());
+        }
+    }
+}
+
+impl References {
+    pub(crate) fn file(
+        &mut self,
+        it: &Intent<'_>,
+        at: Id,
+        local: bool,
+        stage: Option<&'static str>,
+    ) -> Result<(), input::Error> {
+        let path = input::path(it, at, local)?;
+        self.files.push(File { at, path, stage });
+        Ok(())
+    }
+}
+
+/// Successfully bound rows. Part references use the row order of the accepted register.
+#[derive(Default)]
+pub struct Bindings {
+    pub inputs: Vec<(String, Rows<Value>)>,
+    pub params: Vec<(String, Rows<Parameter>)>,
+    pub unknown: Vec<String>,
+    pub parts: Vec<Part>,
+}
+
+/// Bind a complete shader table before either reader constructs its own plan.
+pub fn bindings(
+    it: &Intent<'_>,
+    owner: Id,
+    scope: Scope,
+    switch: impl Fn(&str) -> Option<String>,
+    mut guard: impl FnMut(Id) -> Result<Option<Condition>, String>,
+    mut file: impl FnMut(Id, &str),
+    mut fault: impl FnMut(Id, &'static str, String),
+) -> Bindings {
+    let t = &it.tree;
+    let mut result = Bindings::default();
+    for field in ["inputs", "params"] {
+        let Some(table) = t.get(owner, field) else {
+            continue;
+        };
+        if !t.is_table(table) {
+            fault(table, "REGISTER001", format!("`{field}` is not a table"));
+            continue;
+        }
+        for (key, at) in t.entries(table) {
+            let path = format!("{field}.{key}");
+            let mut rows_fault = |id, why| fault(id, "ROWS001", why);
+            let mut invalid = Vec::new();
+            if field == "inputs" {
+                let (start, mut row) = (result.parts.len(), 0);
+                let bound = rows(it, at, &path, &mut guard, &mut rows_fault, |id, _| {
+                    let held = input::read(it, scope, key, id)
+                        .map_err(|e| invalid.push((e.at, e.code, e.message)))
+                        .ok()?;
+                    match &held {
+                        Value::File(path) | Value::Typed(path, _) => {
+                            file(t.get(id, "file").unwrap_or(id), path)
+                        }
+                        Value::Word(_, Some(name)) => result.parts.push(Part {
+                            at: t.get(id, "part").unwrap_or(id),
+                            material: it.key(owner).to_owned(),
+                            register: key.to_owned(),
+                            name: name.clone(),
+                            row,
+                        }),
+                        _ => {}
+                    }
+                    row += 1;
+                    Some(held)
+                });
+                if let Some(rows) = bound {
+                    result.inputs.push((key.to_owned(), rows));
+                } else {
+                    result.parts.truncate(start)
+                }
+            } else if !input::parameter(key) {
+                fault(
+                    at,
+                    "REGISTER001",
+                    format!("`{path}` is no register or parameter a stage reads"),
+                );
+            } else if let Some(rows) = rows(it, at, &path, &mut guard, &mut rows_fault, |id, _| {
+                parameter(it, id, &switch)
+                    .map_err(|why| invalid.push((id, "PARAM001", why)))
+                    .ok()
+            }) {
+                result.params.push((key.to_owned(), rows));
+            }
+            for (id, code, why) in invalid {
+                fault(id, code, why)
+            }
+        }
+    }
+    if let Some(at) = t.get(owner, "unknown") {
+        // Only a render's declaration is complete here. Materials can inherit inputs.
+        let stated = result
+            .inputs
+            .iter()
+            .map(|(k, _)| k.as_str())
+            .chain(result.params.iter().map(|(k, _)| k.as_str()))
+            .filter(|_| scope.local());
+        result.unknown = input::unknown(it, at, scope, stated, &mut |id, why| {
+            fault(id, "REGISTER001", why)
+        });
+    }
+    result
+}
+
+/// Check conditional values once in the description's control namespace.
 pub fn check(
     it: &Intent<'_>,
     switch: impl Fn(&str) -> Option<String>,
-    condition: impl Fn(Id) -> Option<Condition>,
+    mut condition: impl FnMut(Id) -> Option<Condition>,
     issues: &mut Vec<Issue>,
-) {
+) -> References {
     let t = &it.tree;
     let issue = |at, code, message| {
         let mut f = Issue::new(it, at, code, message);
         f.span = t.span(at);
         f
     };
-    let file = |id| it.string(id).filter(|s| !s.is_empty()).map(|_| id);
+    let mut refs = References::default();
+    crate::resources::check(it, &mut refs, issues);
     for at in it.materials.iter().filter_map(|m| m.hlsl) {
-        stages(
+        let (vs, ps, gs, _) = stages(
             it,
             at,
             &mut |id, why| issues.push(issue(id, "SHADER001", why)),
-            |id, _| file(id),
+            |id, _| it.string(id).map(|_| id),
         );
+        for (stage, source) in [("vs", vs), ("ps", ps), ("gs", gs)] {
+            if let Some(id) = source
+                && let Err(err) = refs.file(it, id, false, Some(stage))
+            {
+                issues.push(err.issue(it));
+            }
+        }
     }
     let tables = it
         .materials
         .iter()
-        .map(|m| (m.inputs, m.params))
+        .filter(|m| m.inputs.is_some() || m.params.is_some() || m.unknown.is_some())
+        .map(|m| (Scope::Material, m.table))
         .chain(
             it.renders
                 .iter()
                 .filter(|r| r.draws.is_none())
-                .map(|r| (r.inputs, r.params)),
+                .map(|r| (Scope::render(r.into.is_some()), r.table)),
         )
-        .chain(it.passes.iter().map(|p| (p.inputs, p.params)));
-    // Stave already reports unreadable conditions. Do not infer intersections from them.
-    let guard = |at| Ok(condition(at));
-    for (inputs, params) in tables {
-        if let Some(table) = inputs {
-            for (key, at) in t
-                .entries(table)
-                .filter(|(_, id)| t.shape(*id) == Shape::Array)
-            {
-                rows(
-                    it,
+        .chain(it.passes.iter().map(|p| (Scope::Pass, p.table)));
+    for (scope, owner) in tables {
+        let bound = bindings(
+            it,
+            owner,
+            scope,
+            &switch,
+            |id| Ok(condition(id)),
+            |at, path| {
+                refs.files.push(File {
                     at,
-                    &format!("inputs.{key}"),
-                    guard,
-                    &mut |id, why| issues.push(issue(id, "ROWS001", why)),
-                    |id, _| input(it, id),
-                );
-            }
-        }
-        let Some(table) = params else { continue };
-        for (key, at) in t.entries(table) {
-            let mut problem = None;
-            let mut invalid = None;
-            rows(
-                it,
-                at,
-                &format!("params.{key}"),
-                guard,
-                &mut |id, why| problem = Some(issue(id, "ROWS001", why)),
-                |id, _| {
-                    parameter(it, id, &switch)
-                        .map_err(|why| invalid = Some(issue(id, "PARAM001", why)))
-                        .ok()
-                },
-            );
-            issues.extend(problem.or(invalid));
-        }
+                    path: path.to_owned(),
+                    stage: None,
+                })
+            },
+            |id, code, why| issues.push(issue(id, code, why)),
+        );
+        refs.parts.extend(bound.parts);
     }
+    refs
 }
 
-#[derive(PartialEq)]
-enum Input {
-    Named(String),
-    Off,
-    Worn(String),
-    Game(String),
+/// Native export keys encode a 16-byte digest as lowercase hexadecimal.
+pub fn compiled_key(text: &str) -> bool {
+    const KEY_BYTES: usize = 16;
+    text.len() == 2 * KEY_BYTES
+        && text
+            .bytes()
+            .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
 }
 
-// Leave typed buffers and host-specific bindings to the caller with that inventory.
-fn input(it: &Intent<'_>, at: Id) -> Option<Input> {
-    let t = &it.tree;
-    match t.shape(at) {
-        Shape::String => contained::inside(it.string(at)?.trim())
-            .ok()
-            .map(Input::Named),
-        Shape::Boolean if t.boolean(at) == Some(false) => Some(Input::Off),
-        Shape::Table if t.len(at) == 1 => {
-            let (key, id) = t.entries(at).next()?;
-            let value = it.string(id)?.into_owned();
-            match key {
-                "worn" => Some(Input::Worn(value)),
-                "game" => Some(Input::Game(value)),
-                _ => None,
-            }
-        }
-        _ => None,
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn an_unresolved_guard_cannot_hide_a_conflict_or_commit_partial_rows() {
+        let text = r#"[material.A]
+inputs.ps-t5=[{when='unknown',value=false},{when='known',value='Ink.dds'},{when='known',value=false}]"#;
+        let intent = Intent::read(text);
+        let mut faults = Vec::new();
+        let result = bindings(
+            &intent,
+            intent.materials[0].table,
+            Scope::Material,
+            |_| None,
+            |at| Ok((intent.string(at).as_deref() == Some("known")).then(Condition::always)),
+            |_, _| {},
+            |_, code, _| faults.push(code),
+        );
+        assert!(result.inputs.is_empty());
+        assert_eq!(faults, ["ROWS001"]);
     }
 }

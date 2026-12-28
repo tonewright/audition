@@ -146,7 +146,7 @@ impl Checker {
         let valid = record
             .as_ref()
             .and_then(|src| read_export(src, &mut out).map(|pair| (src, pair)));
-        let active = description::check(
+        let (active, mut bindings) = description::check(
             &it,
             &src,
             valid.as_ref().map(|(record, _)| record.text),
@@ -157,7 +157,16 @@ impl Checker {
         let available = valid.is_some();
         if let Some((record, (file, ex))) = valid {
             let t = file.tree();
-            let catalog = catalog::Catalog::read(&it, &ex, t, &active);
+            let catalog = catalog::Catalog::read(
+                &it,
+                &ex,
+                t,
+                &active,
+                std::mem::take(&mut bindings.parts),
+                record,
+                &mut out,
+            );
+            assets.bindings(&it, &src, &bindings, Some((&ex, t)), &mut out);
             assets.description(&it, &src, &catalog, &mut out);
             catalog.check(&it, &active, &src, &mut out);
             out.fingerprint = Some(fingerprint(it.tree.source(), record.text));
@@ -167,6 +176,13 @@ impl Checker {
                 target::springs(&ex, t, record, target, &mut out);
             }
         } else {
+            assets.bindings(&it, &src, &bindings, None, &mut out);
+            if !bindings.parts.is_empty() {
+                out.skip(
+                    "input_parts",
+                    "No component inventory to resolve shader inputs.",
+                );
+            }
             catalog::partial_references(&it, &active, &src, &mut out);
             assets.description(&it, &src, &catalog::Catalog::partial(&it), &mut out);
         }

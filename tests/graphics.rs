@@ -209,7 +209,7 @@ fn invalid_parameter_key() {
 material='Style'
 [material.Style]
 params.q1=2"#,
-        &["DESC002"],
+        &["REGISTER001"],
     );
 }
 

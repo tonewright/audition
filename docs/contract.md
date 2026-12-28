@@ -17,7 +17,7 @@ same report contains errors.
 | Parts | Mesh selection, replacement ownership and conflicts between underlayers and exported meshes |
 | Materials | Built-in names, missing references, inheritance cycles and unused declarations |
 | Render and compute | Texture dimensions, buffer rows, formats, pass groups, render modes, output names and missing or conflicting writers |
-| Shaders | Stage selection, parameter sources and conflicting conditional rows for comparable inputs and parameters |
+| Shaders | Stage selection, typed inputs, parameter sources and conflicting conditional rows |
 | Effects | Layer, finish and tear selectors, finish sliders, tear dimensions and scatter settings |
 | Appearance | Opacity, gradients, outlines, shadows, color spaces and card metadata |
 | Files | Declared buffers, sources, textures, wear assignments, pass inputs, resource initializers, remaps and shape data |
@@ -42,11 +42,20 @@ invalid output bindings as `OUTPUT001`. A partial output list cannot claim a wri
 `PASS001` and `RENDER001` identify invalid pass or render settings.
 
 `SHADER001` identifies a stage mismatch and `PARAM001` an invalid parameter source.
+`INPUT001` covers the input type, register, stage and part binding. `REGISTER001`
+covers invalid parameter names and `unknown` entries. A render cannot mark a
+stated register as unknown. Equivalent spellings such as `ps-t050` and `PS-T50`
+refer to one slot.
+
 `ROWS001` requires two different values whose conditions can hold at the same time.
+A missing condition cannot hide a conflict between two other rows. A bare picture
+name and a file path are distinct values. Invalid rows prevent binding the register.
 A host can supply resolved inputs, supported target formats and allocation results.
 
 `ON001` identifies a missing or ambiguous target. A layer selector must resolve
-to one part or piece. Finishes and tears can span several. Without the component
+to one visible part or piece. Removed components do not count. `LAYER001`
+covers geometry, material sharing and blend conflicts. A layer that generates
+vertices needs a whole part and its own material. Finishes and tears can span several. Without the component
 inventory, target resolution is incomplete. `FINISH001` and `TEAR001` can still
 identify an undeclared slider or invalid tear geometry.
 
@@ -56,6 +65,13 @@ buffers without a stored model stamp or embedded model. Audition still checks
 those buffers. Without a digest, an otherwise matching absent source model
 produces `MODEL001` and incomplete coverage. An absent required file produces
 `FILE001`. An empty file produces `FILE002`.
+
+Shader sources, replacement files and shader input files use the same metadata
+cache. Render files and compute shader sources must stay inside the mod. Material
+files and pass inputs may use the host's authorized library root. A missing shader
+source can use an exported stage key when `Files::compiled_shader` confirms that
+stage. A key alone leaves the check incomplete. Without a usable source or
+compiled stage, a confirmed absence produces `FILE001`.
 
 Checks use metadata. They do not decode binary payloads, execute shaders, resolve
 outfit members or predict which choices draw the same result in game.

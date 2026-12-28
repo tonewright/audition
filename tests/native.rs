@@ -345,14 +345,15 @@ fn a_part_wins_over_a_piece_once_across_multiple_uses() {
 #[test]
 fn a_layer_requires_a_local_material_even_when_the_name_is_exported() {
     let text = format!("{SIMPLE}[layer.top]\non='Cape'\nmaterial='Paint'\n");
-    let exported = format!("{CAPE}[mesh.main.material.Paint]\n");
-    for export in [None, Some(CAPE), Some(exported.as_str())] {
+    let drawn = CAPE.replace("[mesh.main]", "[mesh.main]\nvertices=3");
+    let exported = format!("{drawn}[mesh.main.material.Paint]\n");
+    for export in [None, Some(drawn.as_str()), Some(exported.as_str())] {
         let r = check(&text, export);
         assert_eq!(codes(&r), ["REF003"], "{r:?}");
         assert_eq!(r.findings()[0].location.line, 5);
     }
     let local = format!("{text}[material.Paint]\nover='own'\n");
-    assert!(check(&local, Some(CAPE)).findings().is_empty());
+    assert!(check(&local, Some(drawn.as_str())).findings().is_empty());
 }
 
 #[test]
