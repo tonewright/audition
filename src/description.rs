@@ -28,17 +28,12 @@ pub(crate) fn check(
     files: &dyn crate::Files,
     out: &mut Output,
 ) {
-    if it
-        .id
-        .and_then(|id| it.string(id))
-        .is_none_or(|s| s.trim().is_empty())
-    {
+    if let Some(span) = crate::native::missing_id(it) {
         out.add(
-            it.id
-                .map_or_else(|| src.beginning(), |id| src.at(it.tree.span(id))),
-            "ID001",
+            src.at(span),
+            crate::native::ID_CODE,
             Warning,
-            "No usable mod id. Have the launcher assign one before activation.",
+            crate::native::ID_MESSAGE,
         );
     }
     let given = target

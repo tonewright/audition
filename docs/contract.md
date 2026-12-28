@@ -18,6 +18,12 @@ same report contains errors.
 | Layout | Stride, position length when the vertex count is known and alignment of typed 16-bit and 32-bit unsigned indices |
 | Target | Figure and form names, bone selectors, explicit palette lengths and resolved spring capacity |
 
+A missing, blank or non-string mod ID produces the warning `ID001` even
+when the export is unavailable. The warning points to the value or to the
+start of the file if the key is absent. A non-string ID also fails schema
+validation. Assign a unique ID before activation. Audition checks one mod
+at a time and cannot establish uniqueness across a library.
+
 A model can be built on demand when the export names the same GLB on the same
 mesh, carries a 32-digit hexadecimal model digest and lists position and index
 buffers without a stored model stamp or embedded model. Audition still checks

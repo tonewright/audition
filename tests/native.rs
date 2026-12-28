@@ -258,3 +258,23 @@ fn buffer_records_must_have_a_positive_stride() {
         );
     }
 }
+
+#[test]
+fn unusable_ids_keep_their_own_location_and_never_hide_schema_errors() {
+    for value in ["''", "'  '", r#""\t""#, "123"] {
+        let text = format!("format=98\nid={value}\n");
+        for export in [None, Some(MAIN)] {
+            let r = check(&text, export);
+            let mut ids = r.findings().iter().filter(|f| f.code == "ID001");
+            let id = ids.next().unwrap();
+            assert!(ids.next().is_none());
+            assert_eq!(id.severity, Severity::Warning);
+            assert_eq!(id.location.line, 2);
+            assert_eq!(&text[id.location.start..id.location.end], value);
+            assert_eq!(codes(&r).contains(&"DESC002"), value == "123");
+        }
+    }
+    for export in [None, Some(MAIN)] {
+        assert!(!codes(&check(SIMPLE, export)).contains(&"ID001"));
+    }
+}

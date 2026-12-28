@@ -6,6 +6,22 @@ use stave_intent::Intent;
 use std::collections::{BTreeMap, BTreeSet};
 use tacet::Condition;
 
+/// A mod needs an identity before a launcher can select it. A missing key
+/// belongs at the beginning of the file, a bad value at its own span.
+pub fn missing_id(intent: &Intent<'_>) -> Option<stave_doc::Span> {
+    if !intent.tree.faults().is_empty() {
+        return None;
+    }
+    match intent.id {
+        Some(id) if intent.string(id).is_some_and(|s| !s.trim().is_empty()) => None,
+        Some(id) => Some(intent.tree.span(id)),
+        None => Some(stave_doc::Span::default()),
+    }
+}
+
+pub const ID_CODE: &str = "ID001";
+pub const ID_MESSAGE: &str = "No usable mod id. Have the launcher assign one before activation.";
+
 /// Select the most specific declared folder containing a position buffer.
 pub fn mesh_folder<'a>(position: &str, folders: &'a [String]) -> &'a str {
     folders

@@ -17,6 +17,20 @@ use stave_intent::Intent;
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
+/// This check requires only a current description, even if its export is missing.
+pub fn identity<H: Host>(
+    intent: &Intent<'_>,
+    line: impl FnOnce(usize) -> usize,
+) -> Option<Report<H>> {
+    let span = crate::missing_id(intent)?;
+    Some(Report {
+        line: line(span.from as usize),
+        found: Found::Doubt {
+            what: format!("{}: {}", crate::ID_CODE, crate::ID_MESSAGE),
+        },
+    })
+}
+
 pub fn passed<H: Host>(intent: &Intent<'_>, line: impl Fn(usize) -> usize) -> Vec<Report<H>> {
     let mut out = unread::of(intent.tree.source(), intent, &line);
     out.extend(words::ahead(intent, line));
