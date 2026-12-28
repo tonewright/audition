@@ -87,8 +87,9 @@ requires a host that supplies the usable byte count for accurate bounds.
 
 A model can be built on demand when the export names the same GLB on the same
 mesh, carries a 32-digit hexadecimal model digest and lists position and index
-buffers without a stored model stamp or embedded model. Audition still checks
-those buffers. Without a digest, an otherwise matching absent source model
+buffers without a saved model stamp or save digest. A valid 32-digit hexadecimal
+`model_glb` key identifies what generated a model. It can remain after the file
+is removed. Audition still checks the buffers. Without a digest, an otherwise matching absent source model
 produces `MODEL001` and incomplete coverage. An absent required file produces
 `FILE001`. An empty file produces `FILE002`.
 

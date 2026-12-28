@@ -71,6 +71,31 @@ fn count(r: &Report, code: &str) -> usize {
 }
 
 #[test]
+fn a_writer_key_is_not_a_saved_model() {
+    let body = "[mesh.main]\nmodel='source.glb'\n";
+    let key = "model_glb='abcde12345abcde12345abcde1234567'\n";
+    let export = format!("model='source.glb'\n{key}{DIGEST}{STREAMS}");
+    let report = check(body, &export);
+    assert_eq!(report.status(), Status::Passed, "{report:?}");
+    assert!(report.findings().is_empty());
+    for bad in [
+        format!("model_stamp='saved'\n{export}"),
+        format!("model_taken='saved'\n{export}"),
+        export.replace(DIGEST, "model_digest='malformed'\n"),
+        export.replace(key, "model_glb='not-a-key'\n"),
+        export.replace(STREAMS, ""),
+    ] {
+        assert_eq!(count(&check(body, &bad), "FILE001"), 1, "{bad}");
+    }
+    let unknown = check(body, &export.replace(DIGEST, ""));
+    assert_eq!(unknown.status(), Status::Incomplete);
+    assert_eq!(count(&unknown, "MODEL001"), 1);
+    let broken = check(body, &export.replace("p.buf", "missing.buf"));
+    assert_eq!(count(&broken, "FILE001"), 1);
+    assert_eq!(broken.findings()[0].path.as_deref(), Some("missing.buf"));
+}
+
+#[test]
 fn a_deferred_model_requires_matching_mesh_path_digest_and_buffers() {
     let body = "[mesh.main]\nmodel='source.glb'\n";
     let export = format!("model='source.glb'\n{DIGEST}{STREAMS}");

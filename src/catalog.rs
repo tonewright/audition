@@ -14,6 +14,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const MODEL_DIGEST_HEX_LENGTH: usize = 32;
 
+fn model_key(tree: &Tree<'_>, id: Id) -> bool {
+    tree.string(id).is_some_and(|d| {
+        d.len() == MODEL_DIGEST_HEX_LENGTH && d.bytes().all(|b| b.is_ascii_hexdigit())
+    })
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Model {
     Required,
@@ -210,21 +216,16 @@ impl Catalog {
             if let Some(model) = field("model").and_then(|id| t.string(id))
                 && model.to_ascii_lowercase().ends_with(".glb")
                 && field("model_stamp").is_none()
-                && field("model_glb").is_none()
+                && field("model_taken").is_none()
+                // A generated model can retain its writer key after the file is removed.
+                && field("model_glb").is_none_or(|id| model_key(t,id))
                 && m.buffers.is_some_and(|id| {
                     t.get(id, "position").is_some() && t.get(id, "index").is_some()
                 })
             {
                 let state = match field("model_digest") {
                     None => Model::Unverified,
-                    Some(id)
-                        if t.string(id).is_some_and(|d| {
-                            d.len() == MODEL_DIGEST_HEX_LENGTH
-                                && d.bytes().all(|b| b.is_ascii_hexdigit())
-                        }) =>
-                    {
-                        Model::Deferred
-                    }
+                    Some(id) if model_key(t, id) => Model::Deferred,
                     _ => Model::Required,
                 };
                 c.models.insert(key.into(), (model.into_owned(), state));
