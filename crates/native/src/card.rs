@@ -29,21 +29,39 @@ fn line(it: &Intent<'_>, at: Option<Id>, issues: &mut Vec<Issue>) -> Option<Stri
     (!value.is_empty()).then(|| value.into_owned())
 }
 
-fn picture(it: &Intent<'_>, id: Id, file: &str, issues: &mut Vec<Issue>) {
-    let why = match contained::inside(file) {
-        Err(why) => why.to_string(),
-        Ok(path) => {
-            if std::path::Path::new(&path).extension().is_some_and(|ext| {
-                ["jpeg", "jpg", "png", "dds"]
-                    .iter()
-                    .any(|kind| ext.eq_ignore_ascii_case(kind))
-            }) {
-                return;
-            }
-            "no .png, .jpg or .dds".into()
+/// Why the authored card image cannot be loaded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unpictured {
+    Outside(contained::Refused),
+    Kind,
+}
+
+impl std::fmt::Display for Unpictured {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Outside(why) => why.fmt(f),
+            Self::Kind => f.write_str("no .png, .jpg or .dds"),
         }
-    };
-    issues.push(Issue::new(it, id, "CARD002", format!("`{file}` is {why}")));
+    }
+}
+
+impl std::error::Error for Unpictured {}
+
+/// Resolve a cover, choice or look image to its path inside the mod.
+pub fn picture_path(file: &str) -> Result<String, Unpictured> {
+    let path = contained::inside(file).map_err(Unpictured::Outside)?;
+    let supported = std::path::Path::new(&path).extension().is_some_and(|ext| {
+        ["jpeg", "jpg", "png", "dds"]
+            .iter()
+            .any(|kind| ext.eq_ignore_ascii_case(kind))
+    });
+    supported.then_some(path).ok_or(Unpictured::Kind)
+}
+
+fn picture(it: &Intent<'_>, id: Id, file: &str, issues: &mut Vec<Issue>) {
+    if let Err(why) = picture_path(file) {
+        issues.push(Issue::new(it, id, "CARD002", format!("`{file}` is {why}")));
+    }
 }
 
 /// Unusable entries retain their authored text for a host that displays a fallback.

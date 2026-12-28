@@ -128,3 +128,26 @@ fn the_host_can_supply_resolved_masks_lazily() {
             .contains("Cape")
     );
 }
+
+#[test]
+fn the_card_reader_and_preview_loader_share_a_path_policy() {
+    use audition::native::card::{Unpictured, picture_path};
+    for file in ["cover.JPEG", "cover.png", "look.DDS", "choice.jpg"] {
+        assert_eq!(picture_path(&format!("./{file}")).as_deref(), Ok(file));
+    }
+    assert!(matches!(
+        picture_path("../cover.png"),
+        Err(Unpictured::Outside(_))
+    ));
+    assert_eq!(picture_path("cover.webp"), Err(Unpictured::Kind));
+    for file in ["../cover.png", "cover.webp"] {
+        let why = picture_path(file).unwrap_err();
+        let text = format!("format=98\nid='sample'\n[card]\npicture='{file}'");
+        let report = Checker::new()
+            .check_files(&Snapshot(&text, "export=35"))
+            .unwrap();
+        let mut findings = report.findings().iter().filter(|f| f.code == "CARD002");
+        assert!(findings.next().unwrap().message.contains(&why.to_string()));
+        assert!(findings.next().is_none());
+    }
+}
