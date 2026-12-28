@@ -26,6 +26,9 @@ need evidence. Its CLI and embedding API give the same answer for the same input
 
 ## Make the change
 
+- Keep obvious numbers inline. Flag a numeric literal only when its meaning or rationale is unclear.
+  Use a named constant for a domain rule, limit or shared value. For a one-off value whose purpose
+  is clear but whose reason is subtle, add a short comment explaining why.
 - Keep each module about one subject. Split files before 500 lines. Prefer a
   typed input and a small function over a new framework or a second traversal.
 - Pin a failure, a valid counterexample and the missing-input case where applicable.
