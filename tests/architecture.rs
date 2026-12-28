@@ -92,9 +92,12 @@ fn a_host_receives_the_same_binding_that_generated_the_warning() {
 
 #[test]
 fn a_long_material_chain_marks_only_the_cycle_and_never_uses_recursion() {
+    const CHAIN_LENGTH: usize = 4096;
+    let last = CHAIN_LENGTH - 1;
+    let cycle_start = last - 1;
     let mut text = String::from("format=98\nid='sample'\n[part.4]\nmaterial='m0'\n");
-    for i in 0..4096 {
-        let next = if i == 4095 { 4094 } else { i + 1 };
+    for i in 0..CHAIN_LENGTH {
+        let next = if i == last { cycle_start } else { i + 1 };
         text.push_str(&format!("[material.m{i}]\nlike='m{next}'\n"));
     }
     let it = Intent::read(&text);
@@ -112,9 +115,13 @@ fn a_long_material_chain_marks_only_the_cycle_and_never_uses_recursion() {
     );
     assert_eq!(issues.len(), 1);
     assert_eq!(issues[0].related.len(), 1);
-    assert_eq!(declared["m4093"].parent(), Some("m4094"));
-    assert_eq!(declared["m4094"].parent(), None);
-    assert_eq!(declared["m4095"].parent(), None);
+    let parent = |i: usize| declared[&format!("m{i}")].parent();
+    assert_eq!(
+        parent(cycle_start - 1),
+        Some(format!("m{cycle_start}").as_str())
+    );
+    assert_eq!(parent(cycle_start), None);
+    assert_eq!(parent(last), None);
 }
 
 #[test]

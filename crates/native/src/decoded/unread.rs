@@ -7,6 +7,8 @@ use stave_schema::Fault;
 
 use super::{Found, Host, Report};
 
+const MAX_DIAGNOSTIC_EXCERPT_CHARS: usize = 60;
+
 pub fn of<H: Host>(
     text: &str,
     intent: &Intent<'_>,
@@ -30,7 +32,12 @@ pub fn of<H: Host>(
         });
     }
     for fault in tree.faults() {
-        let said: String = fault.span.of(text).chars().take(60).collect();
+        let said: String = fault
+            .span
+            .of(text)
+            .chars()
+            .take(MAX_DIAGNOSTIC_EXCERPT_CHARS)
+            .collect();
         let what = match fault.kind {
             FaultKind::KeyTwice => format!("`{said}` is stated twice here, and the first is read"),
             FaultKind::TableTwice => format!("[{said}] is stated twice"),

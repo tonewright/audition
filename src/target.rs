@@ -9,6 +9,8 @@ use stave_intent::Intent;
 use stave_records::Export;
 use std::collections::{BTreeMap, BTreeSet};
 
+const MAX_FORM_ID: u32 = 0x00ff_ffff;
+
 /// A host's explicit facts for one game, object and runtime build.
 /// None means unknown. Selectors are the complete accepted spellings (including aliases).
 #[derive(Debug, Deserialize, Serialize)]
@@ -84,7 +86,7 @@ impl Target {
         if self.figures.is_none() && !self.forms.is_empty()
             || self.figures.as_ref().is_some_and(|names| !unique(names))
             || self.forms.iter().any(|f| {
-                f.id > 0x00ff_ffff || f.names.is_empty() || !unique(&f.names) || !ids.insert(f.id)
+                f.id > MAX_FORM_ID || f.names.is_empty() || !unique(&f.names) || !ids.insert(f.id)
             })
         {
             return Err("Supply unique names in each list and unique 24-bit form IDs.".into());
@@ -261,6 +263,7 @@ pub(crate) fn palettes(
                 }
                 continue;
             };
+            // The export reserves u16::MAX for an unreadable bone list.
             let valid = |id: Id| {
                 tree.source()
                     .get(tree.span(id).from as usize..tree.span(id).to as usize)

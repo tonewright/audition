@@ -9,6 +9,8 @@ use stave_intent::Intent;
 use stave_records::Export;
 use std::collections::{BTreeMap, BTreeSet};
 
+const MODEL_DIGEST_HEX_LENGTH: usize = 32;
+
 #[derive(Clone, Copy)]
 pub(crate) enum Model {
     Required,
@@ -176,7 +178,8 @@ impl Catalog {
                     None => Model::Unverified,
                     Some(id)
                         if t.string(id).is_some_and(|d| {
-                            d.len() == 32 && d.bytes().all(|b| b.is_ascii_hexdigit())
+                            d.len() == MODEL_DIGEST_HEX_LENGTH
+                                && d.bytes().all(|b| b.is_ascii_hexdigit())
                         }) =>
                     {
                         Model::Deferred

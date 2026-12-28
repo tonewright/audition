@@ -3,6 +3,8 @@ use crate::plan::{Finding, Plan};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
+const RUNTIME_FACTS_SCHEMA: u32 = 1;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Range {
@@ -154,7 +156,7 @@ pub struct Review {
 impl Evidence {
     pub fn new(runtime: String, description: &str, export: &str) -> Self {
         Self {
-            schema: 1,
+            schema: RUNTIME_FACTS_SCHEMA,
             runtime,
             fingerprint: crate::fingerprint(description, export),
             plan: None,
@@ -236,13 +238,13 @@ impl Evidence {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        if self.schema != 1
+        if self.schema != RUNTIME_FACTS_SCHEMA
             || self.runtime.trim().is_empty()
             || self.fingerprint.parse::<blake3::Hash>().is_err()
         {
-            return Err(
-                "Expected runtime facts schema 1 with a build and input fingerprint.".into(),
-            );
+            return Err(format!(
+                "Expected runtime facts schema {RUNTIME_FACTS_SCHEMA} with a build and input fingerprint."
+            ));
         }
         if let Some(p) = &self.plan {
             p.validate()?;

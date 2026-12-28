@@ -4,6 +4,8 @@ use stave_doc::{Id, Shape, Tree};
 use stave_intent::Intent;
 use std::collections::{BTreeMap, BTreeSet};
 
+const MIN_WET_OPACITY: f64 = 0.1;
+
 #[derive(Debug)]
 pub struct Opacity {
     pub density: f32,
@@ -85,9 +87,12 @@ fn opacity(it: &Intent<'_>, at: Id, issues: &mut Vec<Issue>) -> Result<Opacity, 
             "wet" => {
                 wet = Some(
                     t.float(node)
-                        .filter(|v| (0.1..=1.0).contains(v))
+                        .filter(|v| (MIN_WET_OPACITY..=1.0).contains(v))
                         .ok_or_else(|| {
-                            format!("wet = {} is not a number from 0.1 to 1", t.text(node))
+                            format!(
+                                "wet = {} is not a number from {MIN_WET_OPACITY} to 1",
+                                t.text(node)
+                            )
                         })? as f32,
                 )
             }
@@ -327,6 +332,7 @@ impl Appearance {
         if !kept {
             self.outlines.insert(at, k);
         }
+        // Outlines can only be disabled or drawn at the original width.
         if kept || (k != 0.0 && k != 1.0) {
             let why = if kept {
                 "is kept, and not drawn until an adjustment is"

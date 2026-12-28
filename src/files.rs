@@ -6,6 +6,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[cfg(windows)]
+const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+
 /// Hosts can supply immutable editor snapshots, archive entries or virtual files.
 /// Requests use normalized slash-separated paths relative to a single mod.
 /// Missing files must return NotFound. Refuse paths outside the mod.
@@ -77,7 +80,9 @@ impl Disk {
 
             let meta = fs::symlink_metadata(&current)?;
             #[cfg(windows)]
-            let link = std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0;
+            let link = std::os::windows::fs::MetadataExt::file_attributes(&meta)
+                & FILE_ATTRIBUTE_REPARSE_POINT
+                != 0;
             #[cfg(not(windows))]
             let link = meta.is_symlink();
             if link {
