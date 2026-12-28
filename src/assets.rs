@@ -6,6 +6,7 @@ use crate::{
     native,
     report::{Output, Source},
 };
+use native::shader::{Fallback, fallback};
 use stave_doc::{Id, Shape, Tree};
 use stave_intent::Intent;
 use stave_records::Export;
@@ -16,6 +17,7 @@ struct Entry {
     size: Option<u64>,
     problem: Option<native::FileProblem>,
     sites: Vec<Location>,
+    pending_shader: Option<String>,
 }
 
 enum Use<'a> {
@@ -82,20 +84,17 @@ impl<'a> Assets<'a> {
                 Entry {
                     size,
                     problem: native::file_problem(size, None),
-                    sites: Vec::new(),
+                    ..Entry::default()
                 }
             });
         match (entry.problem, usage) {
-            (Some(native::FileProblem::Missing), Use::Shader(compiled)) => match compiled() {
-                Some(true) => {}
-                Some(false) => entry.sites.push(at()),
-                None => out.skip(
-                    "shader",
-                    format!(
-                        "Source {name:?} is missing and compiled stage availability is unknown."
-                    ),
-                ),
-            },
+            (Some(native::FileProblem::Missing), Use::Shader(compiled)) => {
+                match fallback(name, [compiled()]) {
+                    Fallback::Available => {}
+                    Fallback::Missing => entry.sites.push(at()),
+                    Fallback::Unknown(why) => entry.pending_shader = Some(why),
+                }
+            }
             (Some(native::FileProblem::Missing), Use::Model(Model::Deferred)) => {}
             (Some(native::FileProblem::Missing), Use::Model(Model::Unverified)) => {
                 out.advise(
@@ -117,6 +116,9 @@ impl<'a> Assets<'a> {
     pub fn emit(self, out: &mut Output) {
         for ((shared, path), mut e) in self.entries {
             if e.sites.is_empty() {
+                if let Some(why) = e.pending_shader {
+                    out.skip("shader", why);
+                }
                 continue;
             }
             e.sites.sort_unstable();

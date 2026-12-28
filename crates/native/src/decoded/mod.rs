@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Preflight for hosts that already own a native reader, typed game data and I/O.
+mod assets;
+pub use assets::Bindings;
 mod check;
 pub use check::{Check, render, rig};
 mod names;

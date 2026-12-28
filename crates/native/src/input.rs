@@ -214,6 +214,13 @@ pub fn path(it: &Intent<'_>, at: Id, local: bool) -> Result<String, Error> {
     })
 }
 
+pub(crate) fn picture(name: &str) -> bool {
+    !name.is_empty()
+        && !crate::materials::BUILT_IN.contains(&name)
+        && !name.starts_with(['!', '#', '@'])
+        && !name.contains(['.', '/', '\\'])
+}
+
 pub fn read(it: &Intent<'_>, scope: Scope, register: &str, at: Id) -> Result<Value, Error> {
     let t = &it.tree;
     let fail = |at, message: String| Error {
@@ -240,11 +247,7 @@ pub fn read(it: &Intent<'_>, scope: Scope, register: &str, at: Id) -> Result<Val
     };
     if let Some(name) = it.string(at) {
         let name = name.trim();
-        if !name.is_empty()
-            && !crate::materials::BUILT_IN.contains(&name)
-            && !name.starts_with(['!', '#', '@'])
-            && !name.contains(['.', '/', '\\'])
-        {
+        if picture(name) {
             return Ok(Value::Picture(name.to_owned()));
         }
         return path(it, at, scope.local()).map(Value::File);

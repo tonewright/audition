@@ -67,10 +67,13 @@ produces `MODEL001` and incomplete coverage. An absent required file produces
 `FILE001`. An empty file produces `FILE002`.
 
 Shader sources, replacement files and shader input files use the same metadata
-cache. Render files and compute shader sources must stay inside the mod. Material
+cache. A named game shader may omit its files. If supplied, its vertex and pixel
+containers and material constants must come together. Its textures are checked
+individually. Render files and compute shader sources must stay inside the mod. Material
 files and pass inputs may use the host's authorized library root. A missing shader
 source can use an exported stage key when `Files::compiled_shader` confirms that
-stage. A key alone leaves the check incomplete. Without a usable source or
+stage. Hosts with a resolved plan can supply the paths and stages directly to
+`native::decoded::Bindings`. A key alone leaves the check incomplete. Without a usable source or
 compiled stage, a confirmed absence produces `FILE001`.
 
 Checks use metadata. They do not decode binary payloads, execute shaders, resolve

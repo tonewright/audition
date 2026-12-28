@@ -1,4 +1,6 @@
 //! Native shader stage selection and conditional parameter values.
+pub mod game;
+pub mod sites;
 use crate::{
     input::{self, Scope, Value},
     references::Issue,
@@ -330,6 +332,28 @@ pub fn check(
     };
     let mut refs = References::default();
     crate::resources::check(it, &mut refs, issues);
+    for at in it.materials.iter().filter_map(|m| m.game_shader) {
+        let game = match game::read(it, at) {
+            Ok(game) => game,
+            Err(e) => {
+                issues.push(e.issue(it));
+                continue;
+            }
+        };
+        let mut file = |id, stage| {
+            if let Err(err) = refs.file(it, id, true, stage) {
+                issues.push(err.issue(it));
+            }
+        };
+        if let Some([vertex, pixel, words]) = game.containers {
+            file(vertex, Some("vs"));
+            file(pixel, Some("ps"));
+            file(words, None);
+        }
+        for texture in game.textures {
+            file(texture, None);
+        }
+    }
     for at in it.materials.iter().filter_map(|m| m.hlsl) {
         let (vs, ps, gs, _) = stages(
             it,
@@ -376,6 +400,35 @@ pub fn check(
         refs.parts.extend(bound.parts);
     }
     refs
+}
+
+/// Only a complete set of usable stages can replace a missing source.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Fallback {
+    Available,
+    Missing,
+    Unknown(String),
+}
+
+pub fn fallback(path: &str, stages: impl IntoIterator<Item = Option<bool>>) -> Fallback {
+    let mut unknown = false;
+    let mut available = false;
+    for stage in stages {
+        match stage {
+            Some(false) => return Fallback::Missing,
+            Some(true) => available = true,
+            None => unknown = true,
+        }
+    }
+    if unknown {
+        Fallback::Unknown(format!(
+            "Source {path:?} is missing and compiled stage availability is unknown."
+        ))
+    } else if available {
+        Fallback::Available
+    } else {
+        Fallback::Missing
+    }
 }
 
 /// Native export keys encode a 16-byte digest as lowercase hexadecimal.

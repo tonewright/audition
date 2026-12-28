@@ -314,3 +314,154 @@ fn keyed_inputs_follow_inheritance_until_an_alias_overrides_them() {
     );
     assert!(issues.is_empty());
 }
+
+#[test]
+fn resolved_assets_probe_each_path_and_stage_once() {
+    use audition::native::decoded::{self, Found};
+    use std::path::Path;
+    struct Host;
+    impl decoded::Host for Host {
+        type Version = ();
+        type Refused = String;
+        type Shader = String;
+        const OBSERVED: &'static str = "";
+        fn version(_: ()) -> String {
+            unreachable!()
+        }
+        fn unswitched(_: &str) -> String {
+            unreachable!()
+        }
+    }
+    for (input, pixel, expected) in [
+        (true, Some(true), "missing"),
+        (false, Some(true), "ok"),
+        (false, None, "unknown"),
+        (false, Some(false), "missing"),
+    ] {
+        let path = Path::new("one.hlsl");
+        let mut uses = decoded::Bindings::default();
+        for stage in ["vs", "vs", "ps"] {
+            uses.shader(path, stage);
+        }
+        if input {
+            uses.file(path);
+        }
+        let (mut reads, mut stages) = (0, Vec::new());
+        let mut files = decoded::Files::default();
+        let faults = uses.inspect::<Host>(
+            &mut files,
+            |p| p.display().to_string(),
+            |_| {
+                reads += 1;
+                Ok(None)
+            },
+            |_, stage| {
+                stages.push(stage);
+                if stage == "vs" { Some(true) } else { pixel }
+            },
+        );
+        assert_eq!(reads, 1);
+        assert!(stages.len() <= 2);
+        let got = match faults.as_slice() {
+            [] => "ok",
+            [(_, Found::Missing { .. })] => "missing",
+            [(_, Found::Doubt { .. })] => "unknown",
+            _ => panic!("unexpected asset diagnosis"),
+        };
+        assert_eq!(got, expected);
+        if got == "ok" {
+            assert!(matches!(
+                files.inspect::<Host>("one.hlsl", None, || Ok(None)),
+                Some(Found::Missing { .. })
+            ));
+        }
+    }
+}
+
+case!(
+    material_file,
+    "",
+    "FILE001",
+    6,
+    r#"[piece.Cape]
+material='Style'
+[material.Style]
+hlsl='Missing.hlsl'"#
+);
+case!(
+    ordinary_input,
+    "",
+    "FILE001",
+    6,
+    r#"[piece.Cape]
+material='Style'
+[material.Style]
+inputs.ps-t50='./Missing.dds'"#
+);
+case!(
+    pass_source,
+    "",
+    "FILE001",
+    9,
+    r#"[buffer.foo]
+rows=1
+[pass.B]
+runs='before Cape'
+threads={groups=[1,1,1]}
+into=['foo']
+hlsl='Missing.hlsl'"#
+);
+case!(
+    render_source,
+    "",
+    "FILE001",
+    7,
+    r#"[texture.foo]
+size=[8,8]
+[render.A]
+into=['foo']
+hlsl='Missing.hlsl'"#
+);
+case!(
+    partial_game_shader,
+    "",
+    "SHADER001",
+    6,
+    r#"[piece.Cape]
+material='Style'
+[material.Style]
+game_shader={object='M',part=3,pixel='Ink.dds'}"#
+);
+
+#[test]
+fn game_shader_files_include_both_containers_constants_and_textures() {
+    let description = "[piece.Cape]\nmaterial='Style'\n[material.Style]\ngame_shader={object='M',part=3,vertex='V.cso',pixel='P.cso',words='W.buf',textures=['T.dds']}";
+    let report = Checker::new()
+        .check_files(&Fixture(description, ""))
+        .unwrap();
+    assert_eq!(report.findings().len(), 4, "{:?}", report.findings());
+    assert!(report.findings().iter().all(|f| f.code == "FILE001"));
+}
+
+#[test]
+fn one_missing_stage_outweighs_unknown_compilation() {
+    let description = "[piece.Cape]\nmaterial='Style'\n[material.Style]\nhlsl='Missing.hlsl'";
+    let report = Checker::new()
+        .check_files(&Fixture(
+            description,
+            "[shader.'Missing.hlsl']\nvs='0123456789abcdef0123456789abcdef'",
+        ))
+        .unwrap();
+    assert!(report.skipped().is_empty());
+    assert_eq!(report.findings().len(), 1);
+    assert_eq!(report.findings()[0].code, "FILE001");
+}
+
+#[test]
+fn the_first_file_declaration_owns_the_location() {
+    let source =
+        "[material.Style]\nparams.x='Ink.dds'\ninputs.ps-t5='./Ink.dds'\ninputs.ps-t6='Ink.dds'";
+    let it = Intent::read(source);
+    let at = shader::sites::files(&it)["Ink.dds"];
+    assert_eq!(it.string(at).as_deref(), Some("./Ink.dds"));
+}
