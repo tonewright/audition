@@ -55,7 +55,6 @@ struct Index {
 #[derive(Default)]
 pub struct Plan {
     indices: Vec<Index>,
-    malformed: Vec<Span>,
     faults: Vec<Problem>,
 }
 
@@ -111,26 +110,40 @@ impl Plan {
                 (tree.key(id), slot)
             })
             .collect();
-        let mut draw = |item, range: [u32; 2]| {
-            if range[1] == 0 {
+        let mut draw = |item, range: Option<[u32; 2]>, kind: &str| {
+            let at = tree.get(item, "at");
+            let Some(range) = range else {
+                self.faults.push(Problem{
+                    at:tree.span(at.unwrap_or(item)),code:"RANGE001",
+                    message:format!("Invalid {kind} range. Set `at = [first, count]` using two unsigned 32-bit integers."),
+                });
                 return;
-            } // Empty placeholder.
-            let slot = match tree.get(item, "source") {
-                Some(id) => tree
-                    .string(id)
-                    .and_then(|name| *sources.get(name.as_ref())?),
-                None => default,
             };
-            if let Some(slot) = slot {
+            let slot = if let Some(id) = tree.get(item, "source") {
+                let Some(slot) = tree.string(id).and_then(|name| sources.get(name.as_ref())) else {
+                    self.faults.push(Problem {
+                        at:tree.span(id), code:"SOURCE001",
+                        message: format!("Unknown mesh source {}. Declare it on this mesh or omit `source` to use the mesh buffers.",tree.text(id)),
+                    });
+                    return;
+                };
+                *slot
+            } else {
+                default
+            };
+            // Zero-count rows are placeholders.
+            if range[1] != 0
+                && let Some(slot) = slot
+            {
                 self.indices[slot]
                     .draws
-                    .push((tree.span(tree.get(item, "at").unwrap_or(item)), range));
+                    .push((tree.span(at.unwrap_or(item)), range));
             }
         };
         for component in &mesh.components {
             for run in &component.runs {
-                if let Some(range) = run.range {
-                    draw(run.table, range)
+                if run.range.is_some() || tree.get(run.table, "at").is_some() {
+                    draw(run.table, run.range, "run")
                 }
             }
             if let Some(layers) = tree.get(component.table, "layers") {
@@ -138,12 +151,7 @@ impl Plan {
                     if tree.get(item, "layer").is_none() {
                         continue;
                     }
-                    match layer_range(tree, item) {
-                        Some(range) => draw(item, range),
-                        None => self
-                            .malformed
-                            .push(tree.span(tree.get(item, "at").unwrap_or(item))),
-                    }
+                    draw(item, layer_range(tree, item), "layer");
                 }
             }
         }
@@ -157,9 +165,6 @@ impl Plan {
     ) {
         for issue in &self.faults {
             report(issue.clone());
-        }
-        for &at in &self.malformed {
-            report(Problem { at,code:"RANGE001",message:"Invalid layer range. Set `at = [first, count]` using two unsigned 32-bit integers.".into() });
         }
         for index in &self.indices {
             let path = &index.path;

@@ -232,3 +232,25 @@ fn snapshot_is_opt_in_versioned_and_bound_to_both_records() {
     fs::write(&file, serde_json::to_vec(&facts).unwrap()).unwrap();
     assert_eq!(run().status.code(), Some(2));
 }
+
+#[test]
+fn conflicts_report_both_locations() {
+    let dir = folder("format=98\nid='demo'\n[material.Test]\nparams.x=1\nparams.x0=2\n");
+    let run = cli(&dir, &[]);
+    let text = String::from_utf8(run.stdout).unwrap();
+    assert!(
+        text.contains("Error ROWS002  overtone.mod.toml:5:8")
+            && text.contains("Related  overtone.mod.toml:4:8"),
+        "{text}"
+    );
+}
+
+#[test]
+fn syntax_errors_name_the_problem_without_parser_debug_names() {
+    let dir = folder("format=98\nid='one'\nid='two'\n");
+    let text = String::from_utf8(cli(&dir, &[]).stdout).unwrap();
+    assert!(
+        text.contains("Duplicate key.") && !text.contains("KeyTwice"),
+        "{text}"
+    );
+}

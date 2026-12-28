@@ -28,6 +28,10 @@ pub enum Found<H: Host> {
     Version {
         stated: H::Version,
     },
+    Record {
+        file: &'static str,
+        why: String,
+    },
     Unreadable {
         why: String,
     },
@@ -145,7 +149,7 @@ impl<H: Host> std::fmt::Display for Found<H> {
         match self {
             Self::Export { code, what } => write!(f, "{code}: {what}"),
             Self::Version { stated } => write!(f, "{}", H::version(*stated)),
-            Self::Unreadable { why } => write!(f, "{why}"),
+            Self::Record { why, .. } | Self::Unreadable { why } => write!(f, "{why}"),
             Self::Fault(Fault::UnknownHeader { name, .. }) => {
                 write!(f, "[{name}] is not a block this format has")
             }

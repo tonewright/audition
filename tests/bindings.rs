@@ -164,17 +164,22 @@ over='game'
 material='Test'
 on='Cape'"#
 );
-case!(
-    missing_source,
-    "layers=[{layer='Trim',at=[0,3],source='absent'}]\n",
-    "LAYER001",
-    7,
-    r#"[material.Test]
-over='game'
-[layer.Trim]
-material='Test'
-on='4'"#
-);
+#[test]
+fn missing_source_points_to_the_layer_and_the_unknown_export_source() {
+    let report = Checker::new()
+        .check_files(&Fixture(
+            "[material.Test]\nover='game'\n[layer.Trim]\nmaterial='Test'\non='4'",
+            "layers=[{layer='Trim',at=[0,3],source='absent'}]\n",
+        ))
+        .unwrap();
+    let mut got: Vec<_> = report
+        .findings()
+        .iter()
+        .map(|f| (f.code.as_str(), f.location.line))
+        .collect();
+    got.sort();
+    assert_eq!(got, [("LAYER001", 7), ("SOURCE001", 10)]);
+}
 case!(
     orphan,
     "layers=[{layer='Trim',at=[0,3]}]\n",

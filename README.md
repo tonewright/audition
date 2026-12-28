@@ -1,64 +1,79 @@
-# Audition
+<h1 align="center">Audition</h1>
 
-[![Check Audition](https://github.com/tonewright/audition/actions/workflows/check.yml/badge.svg?branch=main&event=push)](https://github.com/tonewright/audition/actions/workflows/check.yml)
-[![License GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
+<p align="center">Check native Overtone mods from the command line or a Rust application.</p>
 
-Audition checks native Overtone mods before you share or load them. It points to
-missing files, broken references and incompatible settings in the description and
-export. Run it from a terminal or use the same Rust library in an editor or launcher.
+<p align="center">
+  <a href="https://github.com/tonewright/audition/actions/workflows/check.yml"><img src="https://github.com/tonewright/audition/actions/workflows/check.yml/badge.svg?branch=main&amp;event=push" alt="Check Audition"></a>
+  <img src="https://img.shields.io/badge/Rust-1.95%2B-d9c08a?labelColor=161920" alt="Rust 1.95 or later">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-d9c08a?labelColor=161920" alt="GPL-3.0-or-later"></a>
+</p>
 
-## Check a mod
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#command-line">Command line</a> ·
+  <a href="#library">Library</a> ·
+  <a href="#formats">Formats</a> ·
+  <a href="#performance">Performance</a> ·
+  <a href="API.md">API</a>
+</p>
 
-Build the CLI from this checkout with Rust and Git.
+Find missing textures, broken references and draws that run past an index buffer
+before sharing a mod. Audition points to the file, line and column of each problem.
+It runs without a launcher or game and leaves the mod untouched.
+
+## Install
+
+From a checkout with Rust 1.95 and Git, run
 
 ```sh
 cargo install --locked --path cli
 audition check path/to/mod
 ```
 
-Give Audition the folder containing `overtone.mod.toml`. It reads the description,
-the export and file metadata without changing the mod. When several choices use
-a missing texture, the report lists the file once with each place that names it.
+Give Audition the folder containing `overtone.mod.toml`.
 
-To try a broken mod, run the [two-form example](examples/two-forms/overtone.mod.toml).
+## Command line
+
+Try the [two-form example](examples/two-forms/overtone.mod.toml) with its
+[example target](examples/target.toml).
 
 ```sh
 audition check examples/two-forms --target examples/target.toml
 ```
 
-The example exits with code 1. One sleeve bone is misspelled. The stage mesh
-lists two bone slots where it needs three and uses 33 spring slots on a target
-that supports 32. The base mesh has its own budget.
+The example deliberately fails three checks. One points to a typo in the description.
 
-## Read the result
+```text
+Error BONE001  overtone.mod.toml:13:20
+  Unknown bone selector "cuf.R" in group "Sleeves".
+  Suggested spelling "cuff.R"
+```
+
+The other two point to the export. The stage mesh lists two bone slots where
+it needs three and requires 33 spring slots on a target that allows 32.
+Without the target, Audition lists the missing evidence under **Unchecked**.
 
 | Exit | Meaning |
 | ---: | --- |
 | 0 | All applicable checks completed without errors. |
-| 1 | An error, or any warning with `--strict`. |
-| 2 | Invalid arguments, invalid input settings or a failure to run the check. |
-| 3 | Some checks lacked evidence. See the skipped checks. |
+| 1 | At least one error, or a warning or advisory under `--strict`. |
+| 2 | Invalid arguments, invalid settings or a failure to run. |
+| 3 | Checks need more evidence and no finding caused exit 1. |
 
-Use `--json` for a machine-readable report. Errors take precedence over skipped
-checks. `--strict` changes the exit code only. A pass covers the
-[documented checks](docs/contract.md), including the target facts you supplied.
-
-By default, assets must stay inside the mod. When a mod intentionally shares
-assets with its neighbors, choose the smallest directory that contains them all.
+Use `--json` for [structured reports](API.md#report-schema-1). The strict policy
+changes the exit code and human summary. The underlying report stays the same.
 
 ```sh
-audition check mods/collection/outfit --library-root mods/collection --json
+audition check path/to/mod --strict --json
+audition check mods/collection/outfit --library-root mods/collection
+audition check path/to/mod --facts snapshot.json
 ```
 
-A launcher can supply a [runtime snapshot](docs/contract.md#runtime-snapshots)
-to check switch behavior, draw conditions and game records. Use a snapshot from
-the same mod and runtime build.
+Choose the smallest containing library for shared assets. Supply a
+[runtime snapshot](API.md#runtime-snapshots) to check resolved switch behavior,
+draw conditions and game records.
 
-```sh
-audition check path/to/mod --facts snapshot.json --json
-```
-
-## Use the Rust library
+## Library
 
 ```rust
 use audition::Checker;
@@ -67,25 +82,39 @@ fn main() -> std::io::Result<()> {
     let report = Checker::new().check("path/to/mod")?;
     for finding in report.findings() {
         let at = &finding.location;
-        println!("{}:{}  {}  {}", at.file, at.line, finding.code, finding.message);
+        println!("{}:{}:{}  {}  {}", at.file, at.line, at.column, finding.code, finding.message);
     }
     for skipped in report.skipped() {
-        println!("Skipped {}  {}", skipped.check, skipped.reason);
+        println!("Unchecked {}  {}", skipped.check, skipped.reason);
     }
     println!("{:?}", report.status());
     Ok(())
 }
 ```
 
-Editors can implement `Files` for a snapshot. Hosts with decoded data can call
-[`audition-native`](crates/native) directly. See the [integration contract](docs/contract.md)
-and [crate boundaries](docs/BOUNDARIES.md).
+See the [Rust API](API.md) to add a target, check unsaved edits or supply host facts.
 
-## Contributing
+## Formats
 
-See [Contributing](CONTRIBUTING.md) for the development checks and [Security](SECURITY.md)
-for private reports.
+Audition reads `overtone.mod.toml` format **98** and `.overtone/export.toml`
+version **35**. It checks declarations and file metadata. A pass covers the
+[documented rules](docs/CHECKED.md). It cannot predict how a mod will look in game.
 
-## License
+## Performance
 
-[GPL-3.0-or-later](LICENSE)
+A check reuses the parsed export across rules and groups references to the
+same asset. Editors can supply an immutable snapshot. Hosts can reuse draw
+locations until the export changes. [Measure cached checks](docs/PERFORMANCE.md)
+with the included example.
+
+## Crates
+
+| Crate | Use it for |
+| :--- | :--- |
+| [audition](src/lib.rs) | Check a folder or a snapshot and get a structured report. |
+| [audition-native](crates/native) | Check decoded records against host evidence. |
+| [audition-cli](cli) | Run `audition check` in a terminal or CI. |
+
+## Project
+
+[Design](docs/BOUNDARIES.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [GPL-3.0-or-later](LICENSE)

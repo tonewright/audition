@@ -34,7 +34,7 @@ fn describe(out: &mut impl Write, label: &str, f: &Finding) -> io::Result<()> {
         writeln!(out, "  Help  {help}")?;
     }
     for also in &f.related {
-        writeln!(out, "  Also  {}", place(also))?;
+        writeln!(out, "  Related  {}", place(also))?;
     }
     writeln!(out)
 }

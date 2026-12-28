@@ -126,24 +126,17 @@ case!(dispatch_row_limit, PASS, "params.x256=1", "PARAM001", 10);
 case!(material_last_row, MATERIAL, "params.x255=1", "", 0);
 case!(dispatch_last_row, PASS, "params.x255=1", "", 0);
 case!(layer_no_range, LAYER, "", "ON001", 7, "", "id='sample'");
-case!(
-    layer_short_range,
-    LAYER,
-    "",
-    "ON001",
-    7,
-    ",at=[0]",
-    "id='sample'"
-);
-case!(
-    layer_long_range,
-    LAYER,
-    "",
-    "ON001",
-    7,
-    ",at=[0,3,6]",
-    "id='sample'"
-);
+#[test]
+fn short_and_long_runs_explain_both_the_invalid_export_and_the_unresolved_layer() {
+    for values in ["0", "0,3,6"] {
+        let mut files = snapshot(LAYER);
+        files.1 = MAIN.replace("at=[0,3]", &format!("at=[{values}]"));
+        let report = Checker::new().check_files(&files).unwrap();
+        let mut got = findings(&report);
+        got.sort();
+        assert_eq!(got, [("ON001", 7), ("RANGE001", 9)]);
+    }
+}
 case!(layer_impossible_condition, NEVER, LAYER, "ON001", 12);
 case!(layer_drawn, LAYER, "", "", 0);
 case!(

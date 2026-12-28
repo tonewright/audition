@@ -1,7 +1,7 @@
 # Contributing to Audition
 
 Use Rust 1.95, Git and Python 3. Start with [crate boundaries](docs/BOUNDARIES.md)
-and the [report contract](docs/contract.md). Keep a change focused on one behavior.
+and the [report contract](API.md). Keep a change focused on one behavior.
 
 ## Reproducing a problem
 

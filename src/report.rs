@@ -76,6 +76,13 @@ impl Finding {
             "BONE001" => "Compare the spelling with the target's bone selectors and aliases.",
             "BONE003" => "Check the component's bone list against the target, then re-export.",
             "PHYS001" => "Reduce the number of simultaneous spring slots on this mesh.",
+            "BUFFER004" => "Re-export complete indices and verify the declared index format.",
+            "SHAPE001" => "Match the driven shape name to a shape in the export.",
+            "PIECE003" => "Keep visibility in either the piece condition or the option.",
+            "FIGURE001" => "Review which figures this condition should include.",
+            "SWITCH001" | "SWITCH002" | "SWITCH003" => {
+                "Check which outputs should change between these positions."
+            }
             "BUFFER005" => "Check that the position file and the export came from the same build.",
             "PIECE001" | "WEAR001" | "ON001" => {
                 "Check the exported names and which pieces can draw."

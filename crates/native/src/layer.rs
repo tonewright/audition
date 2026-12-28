@@ -68,7 +68,7 @@ pub fn surface(
             "is on `{on}`, a piece, where a placed layer is drawn beside a whole part"
         )),
         (false, Some(true), true) => Err(format!(
-            "is on `{on}`, a piece, where a layer of its own triangles is drawn over a whole part"
+            "targets the piece `{on}` but needs a whole part because it supplies its own triangles"
         )),
         (true, _, _) if shared() => Err(format!(
             "wears `{material}`, which a run or a layer over runs wears too: a placed layer's material is its own"

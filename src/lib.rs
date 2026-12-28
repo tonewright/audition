@@ -89,7 +89,7 @@ impl Checker {
                     src.at(fault.span),
                     "DESC001",
                     Severity::Error,
-                    format!("Invalid description syntax ({:?}).", fault.kind),
+                    native::export::syntax(fault.kind),
                 );
             }
             out.skip(

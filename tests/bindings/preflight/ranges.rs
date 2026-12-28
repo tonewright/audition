@@ -79,7 +79,7 @@ fn verify(body: &str, export: String, code: &str, line: usize) {
     let finding = &report.findings()[0];
     assert_eq!(
         finding.location.file,
-        if code.starts_with("RANGE") || code == "BUFFER004" {
+        if code.starts_with("RANGE") || matches!(code, "BUFFER004" | "SOURCE001") {
             EXPORT
         } else {
             DESCRIPTION
@@ -105,6 +105,25 @@ macro_rules! example {
         }
     };
 }
+
+example!(bad_run_without_layer, "", draw("-1,3"), "RANGE001", 9);
+example!(floating_count, "", draw("0,3.0"), "RANGE001", 9);
+example!(overflowing_count, "", draw("0,4294967296"), "RANGE001", 9);
+example!(third_run_value, "", draw("0,3,6"), "RANGE001", 9);
+example!(
+    unknown_run_source,
+    "",
+    export().replace("at=[0,3]", "at=[0,3],source='Gone'"),
+    "SOURCE001",
+    9
+);
+example!(
+    invalid_run_source,
+    "",
+    export().replace("at=[0,3]", "at=[0,3],source=7"),
+    "SOURCE001",
+    9
+);
 
 fn draw(range: &str) -> String {
     export().replace("at=[0,3]", &format!("at=[{range}]"))
