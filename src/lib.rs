@@ -142,21 +142,41 @@ impl Checker {
                 None
             }
         };
-        let valid = export.as_deref().filter(|bytes| {
-            let record = Source::new(EXPORT, bytes);
-            inspect_export(&it, &src, &record, target, &mut assets, &mut out)
-        });
-        if valid.is_none() {
+        let record = export.as_deref().map(|text| Source::new(EXPORT, text));
+        let valid = record
+            .as_ref()
+            .and_then(|src| read_export(src, &mut out).map(|pair| (src, pair)));
+        let active = description::check(
+            &it,
+            &src,
+            valid.as_ref().map(|(record, _)| record.text),
+            target,
+            files,
+            &mut out,
+        );
+        let available = valid.is_some();
+        if let Some((record, (file, ex))) = valid {
+            let t = file.tree();
+            let catalog = catalog::Catalog::read(&it, &ex, t, &active);
+            assets.description(&it, &src, &catalog, &mut out);
+            catalog.check(&it, &active, &src, &mut out);
+            out.fingerprint = Some(fingerprint(it.tree.source(), record.text));
+            assets.buffers(&ex, t, record, &mut out);
+            target::palettes(&ex, t, record, target, &mut out);
+            if !it.bones.is_empty() {
+                target::springs(&ex, t, record, target, &mut out);
+            }
+        } else {
+            catalog::partial_references(&it, &active, &src, &mut out);
             assets.description(&it, &src, &catalog::Catalog::partial(&it), &mut out);
         }
         assets.emit(&mut out);
-        if !it.bones.is_empty() && valid.is_none() {
+        if !it.bones.is_empty() && !available {
             out.skip("spring_capacity", "A readable export is required.");
         }
         if it.outfit.is_some() {
             out.skip("outfit", "Members of an outfit are not inspected.");
         }
-        description::check(&it, &src, valid, target, files, &mut out);
         if let Some(facts) = &self.facts {
             if target.is_some_and(|t| t.runtime != facts.runtime) {
                 out.skip(
@@ -173,14 +193,10 @@ impl Checker {
 
 pub use native::fingerprint;
 
-fn inspect_export(
-    it: &Intent<'_>,
-    input: &Source<'_>,
-    src: &Source<'_>,
-    target: Option<&Target>,
-    assets: &mut Assets<'_>,
+fn read_export<'a>(
+    src: &Source<'a>,
     out: &mut Output,
-) -> bool {
+) -> Option<(File<'a>, stave_records::Export)> {
     let file = match File::read(Kind::Export, src.text) {
         Ok(file) => file,
         Err(e) => {
@@ -195,7 +211,7 @@ fn inspect_export(
                 format!("Cannot read this export ({e:?})."),
             );
             out.skip("export", "Invalid or unsupported export.");
-            return false;
+            return None;
         }
     };
     let t = file.tree();
@@ -210,16 +226,7 @@ fn inspect_export(
             );
         }
         out.skip("export", "Cannot rely on a partial export.");
-        return false;
+        return None;
     }
-    let catalog = catalog::Catalog::read(it, &ex, t);
-    assets.description(it, input, &catalog, out);
-    catalog.check(it, input, out);
-    out.fingerprint = Some(fingerprint(it.tree.source(), src.text));
-    assets.buffers(&ex, t, src, out);
-    target::palettes(&ex, t, src, target, out);
-    if !it.bones.is_empty() {
-        target::springs(&ex, t, src, target, out);
-    }
-    true
+    Some((file, ex))
 }

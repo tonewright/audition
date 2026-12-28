@@ -279,3 +279,10 @@ pub fn fingerprint(description: &str, export: &str) -> String {
 }
 
 pub mod decoded;
+
+pub mod appearance;
+pub mod card;
+pub mod materials;
+pub mod models;
+pub mod parts;
+pub mod references;

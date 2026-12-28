@@ -102,6 +102,7 @@ name = "audition-native"
 version = "0.1.0-dev"
 dependencies = [
  "blake3",
+ "contained",
  "serde",
  "stave-condition",
  "stave-doc",

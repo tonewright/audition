@@ -131,22 +131,18 @@ impl<'a> Assets<'a> {
         out: &mut Output,
     ) {
         let t = &it.tree;
+        let mut issues = Vec::new();
+        native::models::check(it, &mut issues, |key, id, file| {
+            self.inspect(
+                "",
+                file,
+                Use::Model(catalog.model(key, file)),
+                || src.at(t.span(id)),
+                out,
+            );
+        });
+        crate::catalog::emit(issues, it, src, out);
         for mesh in &it.meshes {
-            if let Some(id) = mesh.model
-                && let Some(file) = it.string(id)
-            {
-                if let Err(why) = contained::plain(&file) {
-                    out.add(
-                        src.at(t.span(id)),
-                        "PATH001",
-                        Error,
-                        format!("Invalid model path {file:?} ({why})."),
-                    );
-                } else {
-                    let state = catalog.model(it.key(mesh.table), &file);
-                    self.inspect("", &file, Use::Model(state), || src.at(t.span(id)), out);
-                }
-            }
             if let Some(id) = mesh.folder
                 && let Some(folder) = it.string(id)
                 && resolve(&folder, "probe").is_none()
@@ -171,7 +167,9 @@ impl<'a> Assets<'a> {
                 out.skip("texture", "Only direct texture strings are checked.");
                 return;
             };
-            if matches!(name.as_ref(), "game" | "neutral") || pictures.contains(name.as_ref()) {
+            if native::materials::BUILT_IN.contains(&name.as_ref())
+                || pictures.contains(name.as_ref())
+            {
                 return;
             }
             if name.starts_with('#')

@@ -1,3 +1,4 @@
+use crate::native::{materials, parts, references as links};
 use crate::{
     Severity::Error,
     native,
@@ -25,6 +26,7 @@ pub(crate) struct Catalog {
     shapes: BTreeSet<String>,
     shape_incomplete: bool,
     complete: bool,
+    issues: Vec<links::Issue>,
 }
 
 fn stated(it: &Intent<'_>, id: Option<Id>) -> Option<String> {
@@ -49,7 +51,7 @@ impl Catalog {
         c
     }
 
-    pub fn read(it: &Intent<'_>, ex: &Export, t: &Tree<'_>) -> Self {
+    pub fn read(it: &Intent<'_>, ex: &Export, t: &Tree<'_>, active: &BTreeMap<Id, i32>) -> Self {
         let mut c = Self::default();
         let declared: BTreeMap<_, _> = it
             .meshes
@@ -62,39 +64,94 @@ impl Catalog {
             .flat_map(|id| it.strings(id))
             .map(|s| s.into_owned())
             .collect();
-        let only = ex.only().map(|m| t.key(m.table)).or_else(|| {
-            let mut candidates = ex
-                .meshes
+        let only = links::default_mesh(
+            it,
+            ex.meshes
                 .iter()
-                .filter(|m| m.vertices.is_some())
-                .map(|m| t.key(m.table))
-                .filter(|k| declared.contains_key(k));
-            let one = candidates.next()?;
-            candidates.next().is_none().then_some(one)
-        });
-        let mut aliases: BTreeMap<(String, u32), String> = BTreeMap::new();
-        for p in &it.components {
-            let name = it.key(p.table);
-            let number = match p.replaces {
-                Some(id) => it.integer(id).and_then(|n| u32::try_from(n).ok()),
-                None => name.parse().ok(),
-            };
-            if let (Some(key), Some(n)) = (
-                stated(it, p.mesh).or_else(|| only.map(String::from)),
-                number,
-            ) {
-                c.parts.insert(name.into(), key.clone());
-                aliases
-                    .entry((key, n))
-                    .and_modify(|saved| {
-                        if name < saved.as_str() {
-                            *saved = name.into()
-                        }
-                    })
-                    .or_insert_with(|| name.into());
+                .map(|m| (t.key(m.table), m.vertices.is_some())),
+        );
+        let mut issues = Vec::new();
+        let mut meshes: BTreeSet<_> = ex.meshes.iter().map(|m| t.key(m.table)).collect();
+        for r in it.removes.iter().filter(|r| r.underlayer.is_some()) {
+            match links::underlayer(it, r, |name| meshes.contains(name)) {
+                Ok(()) => {
+                    meshes.insert(it.key(r.table));
+                }
+                Err(issue) => issues.push(issue),
             }
         }
-        c.complete = ex.meshes.iter().any(|m| !m.components.is_empty());
+        links::meshes(it, Some(&meshes), only, &mut issues);
+        let materials = materials::read(it, &mut issues);
+        let worn: Vec<_> = ex
+            .meshes
+            .iter()
+            .flat_map(|m| m.worn(t))
+            .filter_map(|id| t.string(id))
+            .collect();
+        let exported = materials::Inventory {
+            names: ex
+                .meshes
+                .iter()
+                .flat_map(|m| &m.materials)
+                .map(|&id| t.key(id))
+                .collect(),
+            worn: worn.iter().map(|s| s.as_ref()).collect(),
+        };
+        materials::check(it, &materials, active, Some(exported), &mut issues);
+        let components: BTreeSet<_> = ex
+            .meshes
+            .iter()
+            .flat_map(|m| {
+                m.components
+                    .iter()
+                    .map(move |part| (t.key(m.table), part.number))
+            })
+            .collect();
+        let mut parts = Vec::new();
+        for p in &it.components {
+            let name = it.key(p.table);
+            match parts::number(it, p.table, p.replaces) {
+                Ok(n) => {
+                    let mesh = stated(it, p.mesh);
+                    if let Some(key) = mesh.as_deref().or(only) {
+                        c.parts.insert(name.to_owned(), key.into());
+                    }
+                    parts.push((name, p.table, mesh, n));
+                }
+                Err(issue) => issues.push(issue),
+            }
+        }
+        let bindings = parts.iter().map(|(name, at, mesh, number)| parts::Part {
+            name,
+            table: Some(*at),
+            mesh: mesh.as_deref(),
+            number: *number,
+        });
+        c.complete = !components.is_empty();
+        let implicit = parts::implicit(it, only, components.iter().copied(), |key| {
+            materials.contains_key(key) || c.parts.contains_key(key)
+        });
+        let bindings = bindings.chain(implicit.iter().map(|(name, &number)| parts::Part {
+            name,
+            table: None,
+            mesh: None,
+            number,
+        }));
+        if let Some(key) = only {
+            c.parts
+                .extend(implicit.keys().map(|name| (name.clone(), key.into())))
+        }
+        let mut aliases = parts::owners(
+            it,
+            only,
+            bindings,
+            Some(parts::Inventory {
+                meshes: &meshes,
+                components: &components,
+            }),
+            &mut issues,
+        );
+        c.issues = issues;
         for m in &ex.meshes {
             let key = t.key(m.table);
             let explicit = declared.get(key).cloned().flatten();
@@ -146,11 +203,7 @@ impl Catalog {
                 }
             }
             for part in &m.components {
-                let alias = aliases.remove(&(key.to_owned(), part.number)).or_else(|| {
-                    let name = (only == Some(key)).then(|| part.number.to_string())?;
-                    c.parts.entry(name.clone()).or_insert_with(|| key.into());
-                    Some(name)
-                });
+                let alias = aliases.remove(&(key.to_owned(), part.number));
                 for (i, run) in part.runs.iter().enumerate() {
                     let name = match run.piece {
                         Some(id) => match t.string(id) {
@@ -199,8 +252,13 @@ impl Catalog {
         all.all(|f| f == first).then_some(first.as_deref()?)
     }
 
-    pub fn check(&self, it: &Intent<'_>, src: &Source<'_>, out: &mut Output) {
-        let t = &it.tree;
+    pub fn check(
+        self,
+        it: &Intent<'_>,
+        active: &BTreeMap<Id, i32>,
+        src: &Source<'_>,
+        out: &mut Output,
+    ) {
         if self.shape_incomplete {
             out.skip("shapes", "Incomplete exported shape names.");
         } else {
@@ -215,68 +273,93 @@ impl Catalog {
                 );
             }
         }
-        let mut shown = Vec::new();
-        for o in &it.options {
-            for id in o
-                .content
-                .iter()
-                .filter_map(|ch| ch.show)
-                .flat_map(|list| t.children(list))
-            {
-                if let Some(name) = it.string(id) {
-                    if self.complete && !self.pieces.known(name.as_ref()) {
-                        out.add(
-                            src.at(t.span(id)),
-                            "PIECE002",
-                            Error,
-                            format!("Option {:?} shows unknown piece {name:?}.", it.key(o.table)),
-                        );
-                    }
-                    shown.push((name, it.key(o.table)));
-                }
-            }
+        let mut issues = self.issues;
+        links::pieces(
+            it,
+            active,
+            self.complete.then_some(&self.pieces),
+            |key| self.parts.contains_key(key),
+            &mut issues,
+        );
+        emit(issues, it, src, out);
+    }
+}
+
+pub fn partial_references(
+    it: &Intent<'_>,
+    active: &BTreeMap<Id, i32>,
+    src: &Source<'_>,
+    out: &mut Output,
+) {
+    let mut issues = Vec::new();
+    let materials = materials::read(it, &mut issues);
+    materials::check(it, &materials, active, None, &mut issues);
+    for r in &it.removes {
+        if let Err(issue) = links::underlayer(it, r, |_| false) {
+            issues.push(issue)
         }
-        for (p, option) in
-            native::visibility_conflicts(it, shown.iter().map(|(name, opt)| (name.as_ref(), *opt)))
-        {
-            let name = it.key(p.table);
-            let message = format!(
-                "Piece {name:?} has a condition and option {option:?} also shows it. Choose one visibility rule."
-            );
-            out.advise(src.at(t.key_span(p.table)), "PIECE003", message);
+    }
+    for p in &it.components {
+        if let Err(issue) = parts::number(it, p.table, p.replaces) {
+            issues.push(issue)
         }
-        if !self.complete {
-            if !it.pieces.is_empty() || !shown.is_empty() || it.wears().next().is_some() {
+    }
+    links::pieces::<String>(it, active, None, |_| false, &mut issues);
+    links::meshes(it, None, None, &mut issues);
+    emit(issues, it, src, out);
+}
+
+pub(crate) fn emit(issues: Vec<links::Issue>, it: &Intent<'_>, src: &Source<'_>, out: &mut Output) {
+    use links::Level;
+    for issue in issues {
+        let location = src.at(issue.span);
+        let name = it.key(issue.at);
+        if issue.level == Level::Unknown {
+            if matches!(issue.code, "pieces" | "components") {
+                out.skip(issue.code, issue.message)
+            } else {
+                let text = &src.text[location.start..location.end];
+                let kind = if issue.code == "REF003" {
+                    "UncheckedMaterial"
+                } else {
+                    "UncheckedMesh"
+                };
                 out.skip(
-                    "pieces",
-                    "No component inventory to resolve piece references.",
+                    "references",
+                    format!(
+                        "Insufficient context for {text:?} at line {} ({kind}).",
+                        location.line
+                    ),
                 );
             }
-            return;
+            continue;
         }
-        for p in &it.pieces {
-            let name = it.key(p.table);
-            if !native::selects(name, |part| self.parts.contains_key(part))
-                && !self.pieces.known(name)
-            {
-                out.add(
-                    src.at(t.key_span(p.table)),
-                    "PIECE001",
-                    Error,
-                    format!("No exported piece matches {name:?}."),
-                );
+        let message = match issue.code {
+            "REF001" => format!(
+                "Unused material {}.",
+                &src.text[location.start..location.end]
+            ),
+            "PIECE001" => format!("No exported piece matches {name:?}."),
+            "WEAR001" => {
+                format!("No part or exported piece named {name:?} can wear this assignment.")
             }
+            _ => issue.message,
+        };
+        let advice = issue.level == Level::Advice;
+        let finding = out.add(
+            location,
+            issue.code,
+            if advice {
+                crate::Severity::Warning
+            } else {
+                Error
+            },
+            message,
+        );
+        if advice {
+            finding.category = crate::Category::Advice
         }
-        for id in it.wears() {
-            let name = it.key(id);
-            if !self.parts.contains_key(name) && !self.pieces.known(name) {
-                out.add(
-                    src.at(t.key_span(id)),
-                    "WEAR001",
-                    Error,
-                    format!("No part or exported piece named {name:?} can wear this assignment."),
-                );
-            }
-        }
+        finding.suggestion = issue.suggestion;
+        finding.related = issue.related.into_iter().map(|v| src.at(v.span)).collect();
     }
 }

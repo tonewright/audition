@@ -278,3 +278,201 @@ fn unusable_ids_keep_their_own_location_and_never_hide_schema_errors() {
         assert!(!codes(&check(SIMPLE, export)).contains(&"ID001"));
     }
 }
+
+const CAPE: &str =
+    "export=35\n[mesh.main]\n[mesh.main.component.4]\nruns=[{piece='Cape',at=[0,3]}]\n";
+
+#[test]
+fn explicit_mesh_typos_are_independent_of_component_evidence() {
+    let text = format!("{SIMPLE}[part.4]\nmesh='maim'\n");
+    for export in [MAIN, CAPE] {
+        let r = check(&text, Some(export));
+        assert_eq!(codes(&r), ["REF004"], "{r:?}");
+        let issue = &r.findings()[0];
+        assert_eq!(issue.location.line, 4);
+        assert_eq!(issue.suggestion.as_deref(), Some("main"));
+    }
+    let missing = check(&text, None);
+    assert!(missing.findings().is_empty());
+    assert!(missing.skipped().iter().any(|s| s.check == "references"));
+}
+
+#[test]
+fn missing_ambiguous_and_repeated_parts_have_different_causes() {
+    let missing = format!("{SIMPLE}[part.5]\n");
+    assert_eq!(codes(&check(&missing, Some(CAPE))), ["PART002"]);
+    let partial = check(&missing, Some(MAIN));
+    assert!(partial.skipped().iter().any(|s| s.check == "components"));
+    let multi = format!("{CAPE}[mesh.other]\n");
+    assert_eq!(codes(&check(&missing, Some(&multi))), ["PART001"]);
+    let repeated =
+        format!("{SIMPLE}[part.Z]\nreplaces=4\n[part.A]\nreplaces=4\n[piece.'A/Cape']\n");
+    let r = check(&repeated, Some(CAPE));
+    assert_eq!(codes(&r), ["PART003"], "{r:?}");
+    assert_eq!(r.findings()[0].location.line, 3);
+}
+
+#[test]
+fn description_only_rules_survive_absent_export() {
+    let text = format!(
+        "{SIMPLE}[part.coat]\n[option.show]\non.show=['Cape']\n[piece.Cape]\nwhen='show'\n"
+    );
+    let r = check(&text, None);
+    assert_eq!(codes(&r), ["PART004", "PIECE003"], "{r:?}");
+    assert!(r.skipped().iter().any(|s| s.check == "pieces"));
+}
+
+#[test]
+fn only_canonical_unclaimed_part_numbers_create_aliases() {
+    let text = format!("{SIMPLE}[piece.'4/Cape']\n[piece.'04/Cape']\n");
+    let r = check(&text, Some(CAPE));
+    assert_eq!(codes(&r), ["PIECE001"], "{r:?}");
+    assert!(r.findings()[0].message.contains("04/Cape"));
+    let taken = format!("{SIMPLE}[part.Body]\nreplaces=4\n[piece.'4/Cape']\n");
+    assert_eq!(codes(&check(&taken, Some(CAPE))), ["PIECE001"]);
+}
+
+#[test]
+fn a_part_wins_over_a_piece_once_across_multiple_uses() {
+    let text = format!(
+        "{SIMPLE}[part.Cape]\nreplaces=4\n[option.style]\non.wear.Cape='neutral'\noff.wear.Cape='game'\n"
+    );
+    let r = check(&text, Some(CAPE));
+    assert_eq!(codes(&r), ["WEAR002"], "{r:?}");
+    assert_eq!(r.findings()[0].severity, Severity::Warning);
+}
+
+#[test]
+fn a_layer_requires_a_local_material_even_when_the_name_is_exported() {
+    let text = format!("{SIMPLE}[layer.top]\non='Cape'\nmaterial='Paint'\n");
+    let exported = format!("{CAPE}[mesh.main.material.Paint]\n");
+    for export in [None, Some(CAPE), Some(exported.as_str())] {
+        let r = check(&text, export);
+        assert_eq!(codes(&r), ["REF003"], "{r:?}");
+        assert_eq!(r.findings()[0].location.line, 5);
+    }
+    let local = format!("{text}[material.Paint]\nover='own'\n");
+    assert!(check(&local, Some(CAPE)).findings().is_empty());
+}
+
+#[test]
+fn own_is_a_material_base_and_cannot_be_worn_directly() {
+    let text = format!("{SIMPLE}[option.style]\non.wear.Cape={{over='own'}}\n");
+    assert_eq!(codes(&check(&text, Some(CAPE))), ["REF003"]);
+}
+
+#[test]
+fn ignored_choices_do_not_contribute_visibility_or_material_roots() {
+    let text = format!(
+        "{SIMPLE}[material.Paint]\nover='own'\n[option.style]\nchoices=[0,1]\nGhost.show=['Cape']\nGhost.wear.Cape='Paint'\n[piece.Cape]\nwhen='style is 1'\n"
+    );
+    let r = check(&text, Some(CAPE));
+    assert!(!codes(&r).contains(&"PIECE003"), "{r:?}");
+    assert!(codes(&r).contains(&"REF001"), "{r:?}");
+}
+
+#[test]
+fn a_model_key_is_checked_before_opening_the_file() {
+    let text = format!("{SIMPLE}[mesh.'bad/key']\nmodel='never.glb'\n");
+    assert_eq!(codes(&check(&text, None)), ["MODEL002"]);
+}
+
+#[test]
+fn underlayer_claims_cannot_reuse_export_keys_or_specify_a_mesh() {
+    let text = format!("{SIMPLE}[remove.main]\nunderlayer='vest'\n");
+    assert_eq!(codes(&check(&text, Some(CAPE))), ["REMOVE001"]);
+    assert!(!codes(&check(&text, None)).contains(&"REMOVE001"));
+    assert_eq!(
+        codes(&check(&format!("{text}mesh='main'\n"), None)),
+        ["REMOVE001"]
+    );
+}
+
+#[test]
+fn opacity_uses_a_declared_slider_and_an_ordered_interval() {
+    for (fields, code) in [
+        ("opacity={from=0.8,to=0.2}", "OPACITY001"),
+        ("opacity={wet=0.5,by='missing'}", "OPACITY002"),
+        ("opacity={by='missing'}", "OPACITY003"),
+        ("opacity={top=0.5,bottom=0.5,from=0.1}", "OPACITY003"),
+        ("opacity=1.1", "OPACITY001"),
+        ("outline=-1", "OUTLINE001"),
+        ("shadow=42", "SHADOW001"),
+    ] {
+        let r = check(&format!("{SIMPLE}[piece.Cape]\n{fields}\n"), Some(CAPE));
+        assert_eq!(
+            r.findings()
+                .iter()
+                .filter(|f| f.code == code && f.location.line == 4)
+                .count(),
+            1,
+            "{r:?}"
+        );
+    }
+    let r = check(
+        &format!(
+            "{SIMPLE}[piece.Cape]\nopacity={{top=0.8,bottom=0.1,from=0.1,to=0.9}}\nshadow=true\noutline=1"
+        ),
+        Some(CAPE),
+    );
+    assert!(r.findings().is_empty(), "{r:?}");
+}
+
+#[test]
+fn invalid_card_metadata_is_checked_without_loading_pictures() {
+    let text = format!(
+        "{SIMPLE}[card]\ncolour='red'\npicture='../card.png'\n[[card.section]]\ncontrols=['missing']\nas='grid'\n"
+    );
+    let r = check(&text, Some(CAPE));
+    for code in ["CARD002", "CARD003", "CARD004", "CARD006"] {
+        assert_eq!(codes(&r).iter().filter(|c| **c == code).count(), 1, "{r:?}");
+    }
+    let valid = format!(
+        "{SIMPLE}[card]\ncolour='#c0ffee'\npicture='card.PNG'\n[[card.section]]\ncontrols=['style']\nas='chips'\n[option.style]\nchoices=[0,1]\n"
+    );
+    assert!(check(&valid, Some(CAPE)).findings().is_empty());
+}
+
+#[test]
+fn exported_layer_and_reader_material_roots_are_live() {
+    let text = format!("{SIMPLE}[material.Glow]\nover='own'\n");
+    for extra in [
+        "layers=[{material='Glow'}]",
+        "[[mesh.main.resource]]\nreaders=[{material='Glow'}]",
+    ] {
+        let r = check(&text, Some(&format!("{CAPE}{extra}\n")));
+        assert!(r.findings().is_empty(), "{r:?}");
+    }
+}
+
+#[test]
+fn a_chain_entering_a_cycle_keeps_the_prefix_out_of_the_diagnostic() {
+    let text = format!(
+        "{SIMPLE}[part.4]\nmaterial='A'\n[material.A]\nlike='B'\n[material.B]\nlike='C'\n[material.C]\nlike='B'\n"
+    );
+    let r = check(&text, Some(CAPE));
+    assert_eq!(codes(&r), ["REF002"], "{r:?}");
+    let closing = &r.findings()[0];
+    assert_eq!(closing.location.line, 10);
+    assert_eq!(closing.related.len(), 1);
+    assert_eq!(closing.related[0].line, 8);
+}
+
+#[test]
+fn a_missing_layer_material_is_reported_once() {
+    let r = check(&format!("{SIMPLE}[layer.top]\non='Cape'\n"), Some(CAPE));
+    assert_eq!(
+        codes(&r).iter().filter(|&&c| c == "REF006").count(),
+        1,
+        "{r:?}"
+    );
+}
+
+#[test]
+fn unknown_colour_space_and_invalid_still_are_not_ignored() {
+    let text = format!("{SIMPLE}[color_space]\n'cape.dds'='gamma'\n[option.style]\non.still=1\n");
+    let r = check(&text, Some(CAPE));
+    for code in ["SPACE001", "STILL001"] {
+        assert!(codes(&r).contains(&code), "{r:?}")
+    }
+}

@@ -27,7 +27,7 @@ pub(crate) fn check(
     target: Option<&crate::Target>,
     files: &dyn crate::Files,
     out: &mut Output,
-) {
+) -> std::collections::BTreeMap<stave_doc::Id, i32> {
     if let Some(span) = crate::native::missing_id(it) {
         out.add(
             src.at(span),
@@ -132,7 +132,22 @@ pub(crate) fn check(
             format!("Shortcut already taken by [{}].", it.tree.dotted(other)),
         );
     }
-    for item in view.findings().iter().chain(view.audit().iter()) {
+    for &at in &it.named {
+        let name = it.key(at);
+        if controls.named.contains_key(name)
+            && view
+                .uses(stave_controls::Symbol::Condition(name))
+                .iter()
+                .all(|r| r.usage == stave_controls::Usage::Key)
+        {
+            out.advise(
+                src.at(it.tree.key_span(at)),
+                "CTRL002",
+                format!("Unused condition {name:?}."),
+            );
+        }
+    }
+    for item in view.findings() {
         let at = src.at(item.span);
         let text = &src.text[at.start..at.end];
         let (code, severity, message) = match &item.issue {
@@ -157,19 +172,15 @@ pub(crate) fn check(
                 wrong.to_string(),
             ),
             Issue::Drape(why) => ("DESC004", Error, why.clone()),
-            Issue::UnusedCondition => ("CTRL002", Warning, format!("Unused condition {text:?}.")),
-            Issue::UnusedMaterial => ("REF001", Warning, format!("Unused material {text}.")),
-            Issue::CircularMaterial => (
-                "REF002",
-                Error,
-                format!("Circular material reference {text:?}."),
-            ),
-            Issue::MissingMaterial => ("REF003", Error, format!("Unknown material {text:?}.")),
-            Issue::MissingMesh => ("REF004", Error, format!("Unknown mesh {text:?}.")),
-            Issue::UncheckedMesh
-            | Issue::UncheckedMaterial
-            | Issue::UncheckedFigure
-            | Issue::UncheckedValues => {
+            // The optional Stave audit is replaced by the shared decoded checks.
+            Issue::UnusedCondition
+            | Issue::UnusedMaterial
+            | Issue::CircularMaterial
+            | Issue::MissingMaterial
+            | Issue::MissingMesh
+            | Issue::UncheckedMesh
+            | Issue::UncheckedMaterial => continue,
+            Issue::UncheckedFigure | Issue::UncheckedValues => {
                 out.skip(
                     "references",
                     format!(
@@ -191,9 +202,50 @@ pub(crate) fn check(
             severity,
             message,
         );
-        if matches!(item.issue, Issue::UnusedCondition | Issue::UnusedMaterial) || negated {
+        if negated {
             f.category = crate::Category::Advice;
         }
         f.suggestion = item.suggestion.clone();
     }
+    let mut active = std::collections::BTreeMap::new();
+    for o in &it.options {
+        if let Some(s) = controls.switch_called(it.key(o.table)) {
+            active.extend(
+                o.content
+                    .iter()
+                    .filter_map(|c| Some((c.table, s.choice(it.key(c.table))?.value))),
+            );
+        }
+    }
+    let mut issues = Vec::new();
+    crate::native::card::read(
+        it,
+        |named| match named {
+            stave_intent::Named::Option(at) => controls.switch_called(it.key(at)).map(|_| ()),
+            _ => Some(()),
+        },
+        &mut issues,
+    );
+    crate::native::appearance::Appearance::read(
+        it,
+        &active,
+        |file| {
+            let path = std::path::Path::new(file);
+            if cfg!(windows) {
+                std::path::PathBuf::from(file.to_lowercase())
+            } else {
+                path.to_owned()
+            }
+        },
+        &mut issues,
+    );
+    crate::catalog::emit(issues, it, src, out);
+    for layer in &it.layers {
+        if let Some(at) = layer.opacity
+            && let Err(why) = crate::native::appearance::layer(&it.tree, at)
+        {
+            out.add(src.at(it.tree.span(at)), "OPACITY001", Error, why);
+        }
+    }
+    active
 }

@@ -106,7 +106,11 @@ fn shared_assets_need_a_containing_library_and_stay_under_it() {
     let library = tempdir().unwrap();
     let root = library.path().join("mod");
     fs::create_dir_all(root.join(".overtone")).unwrap();
-    fs::write(root.join(EXPORT), "export=35\n[mesh.main]\n").unwrap();
+    fs::write(
+        root.join(EXPORT),
+        "export=35\n[mesh.main]\n[mesh.main.component.4]\nruns=[]\n",
+    )
+    .unwrap();
     fs::write(
         root.join(DESCRIPTION),
         "format=98\nid='demo'\n[part.4]\ndiffuse='../shared.dds'",

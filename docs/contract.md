@@ -14,6 +14,9 @@ same report contains errors.
 | --- | --- |
 | Description | Syntax, version, required fields, spelling, controls, conditions and mod identity |
 | Export | Record structure, mesh and material references, piece names, visibility, wear targets and driven shapes |
+| Parts | Mesh selection, replacement ownership and conflicts between underlayers and exported meshes |
+| Materials | Built-in names, missing references, inheritance cycles and unused declarations |
+| Appearance | Opacity, gradients, outlines, shadows, color spaces and card metadata |
 | Files | Declared buffers, sources, textures, wear assignments, pass inputs, resource initializers, remaps and shape data |
 | Layout | Stride, position length when the vertex count is known and alignment of typed 16-bit and 32-bit unsigned indices |
 | Target | Figure and form names, bone selectors, explicit palette lengths and resolved spring capacity |
@@ -23,6 +26,12 @@ when the export is unavailable. The warning points to the value or to the
 start of the file if the key is absent. A non-string ID also fails schema
 validation. Assign a unique ID before activation. Audition checks one mod
 at a time and cannot establish uniqueness across a library.
+
+A material counts as used if the mod or export wears it, directly or through a
+chain of materials. An unused child cannot keep its parent in use. When a
+part and a piece share a name, a wear assignment targets the part. Audition
+reports the ambiguity. If component records are missing, Audition can still
+check an explicit mesh name, but cannot infer every replacement.
 
 A model can be built on demand when the export names the same GLB on the same
 mesh, carries a 32-digit hexadecimal model digest and lists position and index
