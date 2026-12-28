@@ -216,6 +216,7 @@ fn a_sample_cannot_override_a_distinct_channel_or_a_shape_drive() {
     p.sample(|pos| pos[0].1 % 2);
     assert!(p.analyze().findings.is_empty());
     p.motion.switches[0].weights.clear();
+    p.sample(|pos| pos[0].1 % 2);
     p.motion.channels.push(Channel {
         reads: guard("x", 2).condition.meaning().map(|b| u32::from(*b)),
         meshes: [0].into(),
@@ -227,4 +228,25 @@ fn a_sample_cannot_override_a_distinct_channel_or_a_shape_drive() {
     assert_eq!(p.analyze().findings[0].code(), "SWITCH003");
     p.motion.channels[0].kinds.insert(Output::Geometry);
     assert!(p.analyze().findings.is_empty());
+}
+
+#[test]
+fn external_effects_need_no_draw_samples_or_missing_state_warning() {
+    let mut calls = 0;
+    for kind in 0..4 {
+        let mut p = plan();
+        p.gates.push(guard("x", 1));
+        match kind {
+            0 => p.motion.switches[0].effects.push("hide".into()),
+            1 => p.motion.switches[0].weights.push(vec![0., 1., 0.]),
+            2 => {
+                p.motion.shader_inputs.insert("x".into());
+            }
+            _ => p.motion.switches[0].guard_reads.push("X".into()),
+        }
+        p.sample(|_| calls += 1);
+        let a = p.analyze();
+        assert!(a.incomplete.is_empty() && a.findings.is_empty());
+    }
+    assert_eq!(calls, 0);
 }

@@ -154,13 +154,7 @@ fn fold(name: &str) -> String {
 // Host sampling includes concrete buffers and assigned sheets. A match alone
 // cannot prove equivalence for a pass, layer or conditional texture.
 fn pair(motion: &Motion, s: &Switch, states: &[usize]) -> Option<(usize, usize)> {
-    if states.iter().all(|v| Some(v) == states.first())
-        || !s.effects.is_empty()
-        || !s.weights.is_empty()
-        || s.variables
-            .iter()
-            .any(|v| motion.shader_inputs.contains(&fold(v)))
-    {
+    if states.iter().all(|v| Some(v) == states.first()) {
         return None;
     }
     let mut counts = HashMap::new();
@@ -171,14 +165,6 @@ fn pair(motion: &Motion, s: &Switch, states: &[usize]) -> Option<(usize, usize)>
         return None;
     }
     let mine: HashSet<_> = s.variables.iter().map(|v| fold(v)).collect();
-    if motion
-        .switches
-        .iter()
-        .flat_map(|other| &other.guard_reads)
-        .any(|k| mine.contains(&fold(k)))
-    {
-        return None;
-    }
     let channels: Vec<_> = motion
         .channels
         .iter()
@@ -211,6 +197,7 @@ fn pair(motion: &Motion, s: &Switch, states: &[usize]) -> Option<(usize, usize)>
 
 struct Dependencies {
     read: HashSet<String>,
+    external: HashSet<String>,
     gates: HashMap<String, Vec<usize>>,
     support: Vec<Vec<String>>,
 }
@@ -218,12 +205,14 @@ struct Dependencies {
 impl Dependencies {
     fn new(plan: &Plan) -> Self {
         let mut read: HashSet<_> = plan.reads.iter().map(|s| fold(s)).collect();
+        let mut external: HashSet<_> = plan.motion.shader_inputs.iter().map(|s| fold(s)).collect();
         for s in &plan.motion.switches {
-            read.extend(s.guard_reads.iter().map(|s| fold(s)));
+            external.extend(s.guard_reads.iter().map(|s| fold(s)));
             if !s.effects.is_empty() {
                 read.insert(fold(&s.variable));
             }
         }
+        read.extend(external.iter().cloned());
         let mut gates: HashMap<String, Vec<usize>> = HashMap::new();
         let mut support = Vec::with_capacity(plan.gates.len());
         for g in &plan.gates {
@@ -236,13 +225,20 @@ impl Dependencies {
         }
         Self {
             read,
+            external,
             gates,
             support,
         }
     }
 
-    fn isolated(&self, s: &Switch) -> bool {
-        if s.positions.len() < 2 {
+    fn comparable(&self, s: &Switch) -> bool {
+        // Sampling only sees draws and sheets. Effects outside that sample
+        // rule out an equivalence claim before invoking the host.
+        if s.positions.len() < 2
+            || !s.effects.is_empty()
+            || !s.weights.is_empty()
+            || s.variables.iter().any(|v| self.external.contains(&fold(v)))
+        {
             return false;
         }
         let owned: HashSet<_> = s.variables.iter().map(|v| fold(v)).collect();
@@ -312,7 +308,7 @@ impl Plan {
         let deps = Dependencies::new(self);
         for s in &mut self.motion.switches {
             s.states = None;
-            if !deps.isolated(s) {
+            if !deps.comparable(s) {
                 continue;
             }
             let mut seen: Vec<T> = Vec::new();
@@ -363,14 +359,11 @@ impl Plan {
                 continue;
             }
             let variable = s.variable.clone();
-            if !s.variables.iter().any(|v| {
-                deps.read.contains(&fold(v)) || self.motion.shader_inputs.contains(&fold(v))
-            }) && s.weights.is_empty()
-            {
+            if !s.variables.iter().any(|v| deps.read.contains(&fold(v))) && s.weights.is_empty() {
                 out.push(Finding::SwitchNamedByNothing { variable });
             } else if s.positions.len() > 1 && inert.contains(&key) {
                 out.push(Finding::SwitchChangesNothing { variable });
-            } else if deps.isolated(s) {
+            } else if deps.comparable(s) {
                 match &s.states {
                     Some(states) if states.len() == s.positions.len() => {
                         if let Some((first, second)) = pair(&self.motion, s, states) {

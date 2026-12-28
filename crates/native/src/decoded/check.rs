@@ -11,7 +11,16 @@ pub struct Check<'i, 's, H: Host> {
     reports: Vec<Report<H>>,
 }
 impl<'i, 's, H: Host> Check<'i, 's, H> {
+    /// Start preflight on a supported description. Identity does not require an export.
     pub fn new(intent: &'i Intent<'s>) -> Self {
+        let mut check = Self::passed_over(intent);
+        let id = super::identity(intent, |offset| check.lines.at(offset) as usize + 1);
+        check.reports.extend(id);
+        check
+    }
+
+    /// Only diagnostics about source statements the reader ignored.
+    pub fn passed_over(intent: &'i Intent<'s>) -> Self {
         let lines = stave_doc::Lines::of(intent.tree.source());
         let reports = super::passed(intent, |offset| lines.at(offset) as usize + 1);
         Self {

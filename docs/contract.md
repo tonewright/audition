@@ -67,7 +67,10 @@ outputs for passes, layers and other channels outside the sample. Two
 branches may issue the same draw. Unknown variable domains cannot prove that a draw is dead.
 
 Hosts with a native reader can use [decoded::Check](../crates/native/src/decoded/check.rs)
-directly. The in-process adapter also consumes host-specific compiler, object,
+directly. Its constructor checks identity on a supported description. If the
+export fails before you can construct a check, call `decoded::identity` on
+the description and include its result alongside the read failure.
+The in-process adapter also consumes host-specific compiler, object,
 face, outfit and merge data. These checks require the host and are outside
 the four replay sections.
 
