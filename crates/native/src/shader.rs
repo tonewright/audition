@@ -1,4 +1,5 @@
 //! Native shader stage selection and conditional parameter values.
+mod destination;
 pub mod game;
 pub mod sites;
 use crate::{
@@ -46,49 +47,7 @@ pub fn parameter(
     ))
 }
 
-/// Bind only rows that agree on every intersecting state. Hosts resolve
-/// conditions and typed values in their own namespaces.
-pub fn rows<T: PartialEq>(
-    it: &Intent<'_>,
-    at: Id,
-    key: &str,
-    mut condition: impl FnMut(Id) -> Result<Option<Condition>, String>,
-    fault: &mut Fault<'_>,
-    mut value: impl FnMut(Id, &mut Fault<'_>) -> Option<T>,
-) -> Option<Rows<T>> {
-    let t = &it.tree;
-    if t.shape(at) != Shape::Array {
-        return value(at, fault).map(Rows::always);
-    }
-    let mut resolved = Vec::with_capacity(t.len(at));
-    let mut complete = true;
-    for row in t.children(at) {
-        let (Some(when), Some(held)) = (t.get(row, "when"), t.get(row, "value")) else {
-            fault(
-                row,
-                format!("`{key}` has a row that is not `{{ when, value }}`"),
-            );
-            complete = false;
-            continue;
-        };
-        let guard = condition(when)
-            .map_err(|why| fault(when, format!("`{key}`'s `when` {why}")))
-            .ok()
-            .flatten();
-        match (guard, value(held, fault)) {
-            (Some(guard), Some(value)) => resolved.push((guard, value)),
-            _ => complete = false,
-        }
-    }
-    let rows = Rows::of(resolved);
-    if rows.is_none() {
-        fault(
-            at,
-            format!("`{key}` has rows of different values that hold at one state"),
-        );
-    }
-    rows.filter(|_| complete)
-}
+pub use destination::rows;
 
 /// A single file supplies vertex and pixel stages. A stage table can explicitly
 /// disable inheritance only when a file remains.
@@ -154,6 +113,7 @@ pub fn render_stages<T: Clone, F: FnMut(Id, String)>(
 /// Evidence needed after declarations are bound, before accessing assets or mesh data.
 #[derive(Default)]
 pub struct References {
+    pub mixed_case: Vec<Id>,
     pub drawn: std::collections::BTreeSet<String>,
     pub pass_reads: std::collections::BTreeMap<Id, Vec<crate::resources::PassRead>>,
     pub files: Vec<File>,
@@ -229,6 +189,7 @@ impl References {
 /// Successfully bound rows. Part references use the row order of the accepted register.
 #[derive(Default)]
 pub struct Bindings {
+    pub mixed_case: Vec<Id>,
     pub pass_reads: Vec<crate::resources::PassRead>,
     pub inputs: Vec<(String, Rows<Value>)>,
     pub params: Vec<(String, Rows<Parameter>)>,
@@ -248,6 +209,26 @@ pub struct Table {
 /// Bind a complete shader table before either reader constructs its own plan.
 pub fn bindings(
     it: &Intent<'_>,
+    table: Table,
+    switch: impl Fn(&str) -> Option<String>,
+    guard: impl FnMut(Id) -> Result<Option<Condition>, String>,
+    file: impl FnMut(Id, &str),
+    mut fault: impl FnMut(Id, &'static str, String),
+) -> Bindings {
+    collect(it, table, switch, guard, file, |id, code, why, related| {
+        if let Some(other) = related {
+            let line = stave_doc::Lines::of(it.tree.source())
+                .at(it.tree.key_span(other).from as usize)
+                + 1;
+            fault(id, code, format!("{code}: {why} See also line {line}."))
+        } else {
+            fault(id, code, why)
+        }
+    })
+}
+
+fn collect(
+    it: &Intent<'_>,
     Table {
         owner,
         scope,
@@ -256,7 +237,7 @@ pub fn bindings(
     switch: impl Fn(&str) -> Option<String>,
     mut guard: impl FnMut(Id) -> Result<Option<Condition>, String>,
     mut file: impl FnMut(Id, &str),
-    mut fault: impl FnMut(Id, &'static str, String),
+    mut fault: impl FnMut(Id, &'static str, String, Option<Id>),
 ) -> Bindings {
     let t = &it.tree;
     let mut result = Bindings::default();
@@ -265,18 +246,33 @@ pub fn bindings(
             continue;
         };
         if !t.is_table(table) {
-            fault(table, "REGISTER001", format!("`{field}` is not a table"));
+            fault(
+                table,
+                "REGISTER001",
+                format!("`{field}` is not a table"),
+                None,
+            );
             continue;
         }
-        for (key, at) in t.entries(table) {
-            let path = format!("{field}.{key}");
-            let mut rows_fault = |id, why| fault(id, "ROWS001", why);
+        for group in destination::groups(t, table) {
+            let at = group.first;
+            let key = t.key(at);
+            // The schema's general key pattern is narrower than typed register spelling.
+            result.mixed_case.extend(group.entries().filter(|&id| {
+                let name = t.key(id);
+                name.bytes().any(|c| c.is_ascii_uppercase())
+                    && if field == "inputs" {
+                        scope.input(name)
+                    } else {
+                        input::parameter(name)
+                    }
+            }));
             let mut invalid = Vec::new();
             if field == "inputs" {
                 let before = result.pass_reads.len();
                 let (start, mut row) = (result.parts.len(), 0);
-                let bound = rows(it, at, &path, &mut guard, &mut rows_fault, |id, _| {
-                    let held = input::read(it, scope, key, id)
+                let bound = group.bind(it, field, &mut guard, &mut fault, |member, id| {
+                    let held = input::read(it, scope, t.key(member), id)
                         .map_err(|e| invalid.push((e.at, e.code, e.message)))
                         .ok()?;
                     match &held {
@@ -314,12 +310,13 @@ pub fn bindings(
                         at,
                         "PARAM001",
                         format!(
-                            "`{path}` uses row {row}, but the target has {parameter_rows} rows numbered from zero"
+                            "`{field}.{key}` uses row {row}, but the target has {parameter_rows} rows numbered from zero"
                         ),
+                        None,
                     );
                     continue;
                 }
-                if let Some(rows) = rows(it, at, &path, &mut guard, &mut rows_fault, |id, _| {
+                if let Some(rows) = group.bind(it, field, &mut guard, &mut fault, |_, id| {
                     parameter(it, id, &switch)
                         .map_err(|why| invalid.push((id, "PARAM001", why)))
                         .ok()
@@ -330,11 +327,12 @@ pub fn bindings(
                 fault(
                     at,
                     "REGISTER001",
-                    format!("`{path}` is no register or parameter a stage reads"),
+                    format!("`{field}.{key}` is no register or parameter a stage reads"),
+                    None,
                 );
             }
             for (id, code, why) in invalid {
-                fault(id, code, why)
+                fault(id, code, why, None)
             }
         }
     }
@@ -347,7 +345,7 @@ pub fn bindings(
             .chain(result.params.iter().map(|(k, _)| k.as_str()))
             .filter(|_| scope.local());
         result.unknown = input::unknown(it, at, scope, stated, &mut |id, why| {
-            fault(id, "REGISTER001", why)
+            fault(id, "REGISTER001", why, None)
         });
     }
     result
@@ -419,7 +417,7 @@ pub fn check(
         )
         .chain(it.passes.iter().map(|p| (Scope::Pass, p.table)));
     for (scope, owner) in tables {
-        let bound = bindings(
+        let bound = collect(
             it,
             Table {
                 owner,
@@ -435,8 +433,18 @@ pub fn check(
                     stage: None,
                 })
             },
-            |id, code, why| issues.push(issue(id, code, why)),
+            |id, code, why, related| {
+                let mut problem = issue(id, code, why);
+                if let Some(other) = related {
+                    problem.span = t.key_span(id);
+                    problem
+                        .related
+                        .push(Issue::new(it, other, code, String::new()));
+                }
+                issues.push(problem)
+            },
         );
+        refs.mixed_case.extend(bound.mixed_case);
         if !bound.pass_reads.is_empty() {
             refs.pass_reads.insert(owner, bound.pass_reads);
         }

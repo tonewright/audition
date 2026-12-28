@@ -20,6 +20,11 @@ pub struct Report<H: Host> {
 }
 
 pub enum Found<H: Host> {
+    /// This report's line belongs to the export, not the description.
+    Export {
+        code: &'static str,
+        what: String,
+    },
     Version {
         stated: H::Version,
     },
@@ -138,6 +143,7 @@ impl std::fmt::Display for KeptOff {
 impl<H: Host> std::fmt::Display for Found<H> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Export { code, what } => write!(f, "{code}: {what}"),
             Self::Version { stated } => write!(f, "{}", H::version(*stated)),
             Self::Unreadable { why } => write!(f, "{why}"),
             Self::Fault(Fault::UnknownHeader { name, .. }) => {

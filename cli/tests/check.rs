@@ -55,6 +55,48 @@ fn strict_changes_policy_only() {
 }
 
 #[test]
+fn human_output_prioritizes_errors_and_explains_the_next_step() {
+    let dir = folder("format=98\n[mesh.main]\nmodel='gone.glb'\n[material.Idle]\nover='game'\n");
+    let run = cli(&dir, &[]);
+    let text = String::from_utf8(run.stdout).unwrap();
+    let error = text.find("Error FILE001  overtone.mod.toml:3:7").unwrap();
+    let warning = text.find("Warning ID001").unwrap();
+    let advice = text.find("Advice REF001").unwrap();
+    assert!(
+        error < warning && warning < advice && text.contains("Help  Restore"),
+        "{text}"
+    );
+    assert!(text.contains("Failed  |  1 error  |  1 warning  |  1 advisory  |  0 skipped"));
+    let run = cli(&folder("format=98\n"), &["--strict"]);
+    assert_eq!(run.status.code(), Some(1));
+    assert!(
+        String::from_utf8(run.stdout)
+            .unwrap()
+            .contains("Failed under --strict")
+    );
+}
+
+#[test]
+fn skipped_groups_expand_in_json() {
+    let example = |json| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_audition"));
+        command
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args(["check", "../examples/two-forms"]);
+        if json {
+            command.arg("--json");
+        }
+        let run = command.output().unwrap();
+        assert_eq!(run.status.code(), Some(3));
+        String::from_utf8(run.stdout).unwrap()
+    };
+    let human = example(false);
+    assert!(human.contains("1 more in this group. Use --json") && human.contains("4 skipped"));
+    let report: serde_json::Value = serde_json::from_str(&example(true)).unwrap();
+    assert_eq!(report["skipped"].as_array().unwrap().len(), 4);
+}
+
+#[test]
 fn incomplete_is_distinct_from_failed_and_operational_errors() {
     let dir = folder("format=98\nid='demo'\n");
     fs::remove_file(dir.path().join(EXPORT)).unwrap();
@@ -86,7 +128,12 @@ fn checks_example_with_explicit_target() {
         .unwrap();
     assert_eq!(out.status.code(), Some(1));
     let text = String::from_utf8(out.stdout).unwrap();
-    for token in ["PHYS001", "BONE001", "BONE003"] {
+    for token in [
+        "PHYS001",
+        "BONE001",
+        "BONE003",
+        "Suggested spelling \"cuff.R\"",
+    ] {
         assert!(text.contains(token), "{text}")
     }
 }

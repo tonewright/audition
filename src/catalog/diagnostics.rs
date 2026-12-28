@@ -28,14 +28,14 @@ pub(crate) fn emit(issues: Vec<links::Issue>, it: &Intent<'_>, src: &Source<'_>,
             } else {
                 let text = &src.text[location.start..location.end];
                 let kind = if issue.code == "REF003" {
-                    "UncheckedMaterial"
+                    "material"
                 } else {
-                    "UncheckedMesh"
+                    "mesh"
                 };
                 out.skip(
                     "references",
                     format!(
-                        "Insufficient context for {text:?} at line {} ({kind}).",
+                        "The export must identify the {kind} for {text:?} at line {}.",
                         location.line
                     ),
                 );

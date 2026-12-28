@@ -208,6 +208,25 @@ pub enum ReadError<R> {
     Io(std::io::Error),
 }
 impl Files {
+    /// Use the lengths collected by `inspect`, including named source buffers.
+    pub fn ranges<H: Host>(&self, plan: &crate::geometry::Plan, export: &str) -> Vec<Report<H>> {
+        let lines = std::cell::LazyCell::new(|| stave_doc::Lines::of(export));
+        let mut out = Vec::new();
+        plan.check(
+            |path| self.0.get(path).copied().flatten(),
+            |issue| {
+                out.push(Report {
+                    line: lines.at(issue.at.from as usize) as usize + 1,
+                    found: Found::Export {
+                        code: issue.code,
+                        what: issue.message,
+                    },
+                })
+            },
+        );
+        out
+    }
+
     pub fn inspect<H: Host>(
         &mut self,
         path: &str,

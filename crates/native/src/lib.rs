@@ -77,10 +77,18 @@ pub fn visibility_conflicts<'a, 'b>(
 
 /// Width in bytes for supported unsigned index formats.
 pub fn index_width(format: &str) -> Option<u32> {
-    match format.strip_prefix("DXGI_FORMAT_").unwrap_or(format) {
-        "R16_UINT" => Some(2),
-        "R32_UINT" => Some(4),
-        _ => None,
+    let format = format.trim();
+    const PREFIX: &str = "DXGI_FORMAT_";
+    let name = match format.split_at_checked(PREFIX.len()) {
+        Some((head, name)) if head.eq_ignore_ascii_case(PREFIX) => name,
+        _ => format,
+    };
+    if name.eq_ignore_ascii_case("R16_UINT") {
+        Some(2)
+    } else if name.eq_ignore_ascii_case("R32_UINT") {
+        Some(4)
+    } else {
+        None
     }
 }
 
@@ -282,6 +290,8 @@ pub mod decoded;
 
 pub mod appearance;
 pub mod card;
+pub mod export;
+pub mod geometry;
 pub mod input;
 pub mod layer;
 pub mod materials;

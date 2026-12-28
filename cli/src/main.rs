@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
-use audition::{Checker, Report, Severity, Status, Target};
+mod human;
+use audition::{Checker, Status, Target};
 use clap::{Parser, Subcommand};
 use std::{
     io::{self, Write},
@@ -38,55 +39,6 @@ enum Command {
     },
 }
 
-fn human(out: &mut impl Write, report: &Report) -> io::Result<()> {
-    if let Some(target) = report.target() {
-        writeln!(out, "Target {target:?}")?
-    }
-    if let Some(runtime) = report.runtime() {
-        writeln!(out, "Runtime {runtime:?}")?
-    }
-    for f in report.findings() {
-        let at = &f.location;
-        writeln!(
-            out,
-            "{}:{}:{}  {} {}  {}",
-            at.file,
-            at.line,
-            at.column,
-            if f.category == audition::Category::Advice {
-                "Advice"
-            } else if f.severity == Severity::Error {
-                "Error"
-            } else {
-                "Warning"
-            },
-            f.code,
-            f.message
-        )?;
-        for also in &f.related {
-            writeln!(out, "  Also {}:{}:{}", also.file, also.line, also.column)?;
-        }
-        if let Some(s) = &f.suggestion {
-            writeln!(out, "  Suggested spelling {s:?}")?
-        }
-    }
-    for skipped in report.skipped() {
-        writeln!(out, "Skipped {}  {}", skipped.check, skipped.reason)?
-    }
-    let errors = report
-        .findings()
-        .iter()
-        .filter(|f| f.severity == Severity::Error)
-        .count();
-    let warnings = report.findings().len() - errors;
-    writeln!(
-        out,
-        "{:?}  {errors} errors, {warnings} warnings, {} skipped",
-        report.status(),
-        report.skipped().len()
-    )
-}
-
 fn run() -> Result<u8, String> {
     let Command::Check {
         root,
@@ -120,7 +72,7 @@ fn run() -> Result<u8, String> {
         serde_json::to_writer_pretty(&mut out, &report).map_err(|e| e.to_string())?;
         writeln!(out).map_err(|e| e.to_string())?;
     } else {
-        human(&mut out, &report).map_err(|e| e.to_string())?;
+        human::write(&mut out, &report, strict).map_err(|e| e.to_string())?;
     }
     out.flush().map_err(|e| e.to_string())?;
     Ok(if strict && !report.findings().is_empty() {

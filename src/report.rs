@@ -66,6 +66,29 @@ pub struct Finding {
     pub counts: Option<Counts>,
 }
 
+impl Finding {
+    /// Suggested next step for interactive readers. Schema 1 keeps the original
+    /// diagnostic and any spelling suggestion separate from presentation.
+    pub fn help(&self) -> Option<&'static str> {
+        Some(match self.code.as_str() {
+            "FILE001" => "Restore the file or correct the path at each listed reference.",
+            "FILE002" => "Replace the empty file with the exported asset.",
+            "BONE001" => "Compare the spelling with the target's bone selectors and aliases.",
+            "BONE003" => "Check the component's bone list against the target, then re-export.",
+            "PHYS001" => "Reduce the number of simultaneous spring slots on this mesh.",
+            "BUFFER005" => "Check that the position file and the export came from the same build.",
+            "PIECE001" | "WEAR001" | "ON001" => {
+                "Check the exported names and which pieces can draw."
+            }
+            "BIND001" => "Assign a different shortcut to one of these controls.",
+            "TEXTURE001" => "Check the material input against the target's texture table.",
+            "ROWS001" => "Use one value or make the conditions mutually exclusive.",
+            "REF001" => "Remove the declaration if no piece or other material needs it.",
+            _ => return None,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Counts {
     pub actual: u64,

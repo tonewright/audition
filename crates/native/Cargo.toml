@@ -11,6 +11,7 @@ dxgi-family = { git = "https://github.com/tonewright/tessitura", rev = "303e2c71
 contained.workspace = true
 stave-intent.workspace = true
 stave-doc.workspace = true
+stave-records.workspace = true
 tacet = { features = ["serde"], git = "https://github.com/tonewright/tacet", rev = "9f21c6be231d7b249ba30eb8a24cf6a7f127d2e9" }
 stave-piece-names = { git = "https://github.com/tonewright/stave", rev = "7a2653bf1987c2e3174110b3ef293edc44280baf" }
 serde = { version = "1", features = ["derive"] }

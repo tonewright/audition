@@ -275,10 +275,7 @@ impl Catalog {
                             continue;
                         };
                         let Some(layer) = t.string(id) else { continue };
-                        let Some(at) = t.get(item, "at").filter(|&at| t.len(at) == 2) else {
-                            continue;
-                        };
-                        if !t.children(at).all(|n| t.integer(n).is_some()) {
+                        if native::geometry::layer_range(t, item).is_none() {
                             continue;
                         }
                         let source = sourced(item);

@@ -55,7 +55,7 @@ pub(crate) struct Checked<'a> {
 pub(crate) fn check<'a>(
     it: &'a Intent<'_>,
     src: &Source<'_>,
-    export: Option<&str>,
+    export: Option<&stave_doc::Tree<'_>>,
     target: Option<&crate::Target>,
     files: &dyn crate::Files,
     out: &mut Output,
@@ -90,7 +90,12 @@ pub(crate) fn check<'a>(
                 .map(|f| Given::default().figured(f.names, f.forms))
         })
         .unwrap_or_default();
-    let view = Author::read(it, &given, export);
+    // The catalog owns export diagnostics. Controls only need its option identities.
+    let given = match export {
+        Some(tree) => given.exported(tree),
+        None => given,
+    };
+    let view = Author::read(it, &given, None);
     let controls = view.controls();
     for rule in &it.rules {
         let Some(at) = rule.when else { continue };
@@ -186,7 +191,7 @@ pub(crate) fn check<'a>(
             Issue::Syntax(kind) => (
                 "DESC001",
                 Error,
-                format!("Invalid description syntax ({kind:?})."),
+                crate::native::export::syntax(*kind).into(),
             ),
             Issue::Schema(expected) => ("DESC002", Error, expectation(expected)),
             Issue::Unread => (
@@ -213,12 +218,14 @@ pub(crate) fn check<'a>(
             | Issue::UncheckedMesh
             | Issue::UncheckedMaterial => continue,
             Issue::UncheckedFigure | Issue::UncheckedValues => {
+                let needed = if matches!(item.issue, Issue::UncheckedFigure) {
+                    "the target's figure list"
+                } else {
+                    "the exported option values"
+                };
                 out.skip(
                     "references",
-                    format!(
-                        "Insufficient context for {text:?} at line {} ({:?}).",
-                        at.line, item.issue
-                    ),
+                    format!("Checking {text:?} at line {} requires {needed}.", at.line),
                 );
                 continue;
             }
@@ -267,6 +274,9 @@ pub(crate) fn check<'a>(
         &mut condition,
         &mut issues,
     );
+    for &id in &bindings.mixed_case {
+        out.explained(it.tree.key_span(id));
+    }
     // Piece guards are only needed for placement or part-qualified shader inputs.
     let resolve_runs = export.is_some()
         && (crate::catalog::needs_placement(it) || !bindings.parts.is_empty())

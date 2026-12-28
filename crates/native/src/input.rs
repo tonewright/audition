@@ -27,14 +27,14 @@ pub enum Value {
 pub const WORN_LIMIT: u32 = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Stage {
+pub(crate) enum Stage {
     Vertex,
     Pixel,
     Geometry,
     Compute,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Key {
+pub(crate) enum Key {
     Slot(Stage, bool, u32),
     Parameter(u8, u32),
     Output(u32),
@@ -45,7 +45,7 @@ fn number(s: &str) -> Option<u32> {
     }
     s.parse().ok()
 }
-fn key(name: &str) -> Option<Key> {
+pub(crate) fn key(name: &str) -> Option<Key> {
     let lower = stave_condition::folded(name);
     if let Some((stage, slot)) = lower.split_once('-') {
         let stage = match stage {
@@ -94,6 +94,15 @@ pub(crate) fn compute_texture(name: &str) -> bool {
 }
 pub(crate) fn compute_output(name: &str) -> bool {
     matches!(key(name), Some(Key::Output(_)))
+}
+
+fn register_value(name: &str) -> Value {
+    // Normalize only typed registers. A game's word may be case-sensitive.
+    let lower = name.to_ascii_lowercase();
+    let prefix = lower.trim_end_matches(|c: char| c.is_ascii_digit());
+    let digits = lower[prefix.len()..].trim_start_matches('0');
+    let index = if digits.is_empty() { "0" } else { digits };
+    Value::Register(format!("{prefix}{index}"))
 }
 
 pub fn same_slot(left: &str, right: &str) -> bool {
@@ -266,7 +275,7 @@ pub fn read(it: &Intent<'_>, scope: Scope, register: &str, at: Id) -> Result<Val
             && let Some(from) = t.get(at, "game").and_then(|id| it.string(id))
             && matches!(key(&from), Some(Key::Slot(Stage::Pixel, true, _)))
         {
-            return Ok(Value::Register(from.into_owned()));
+            return Ok(register_value(&from));
         }
         return Err(fail(
             at,
@@ -341,7 +350,7 @@ pub fn read(it: &Intent<'_>, scope: Scope, register: &str, at: Id) -> Result<Val
                 return Ok(Value::Word(word.into_owned(), None));
             }
             if Scope::Material.input(&word) {
-                return Ok(Value::Register(word.into_owned()));
+                return Ok(register_value(&word));
             }
         }
         if !buffer

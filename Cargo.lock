@@ -109,6 +109,7 @@ dependencies = [
  "stave-intent",
  "stave-locale",
  "stave-piece-names",
+ "stave-records",
  "stave-schema",
  "stave-wording",
  "tacet",

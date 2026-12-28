@@ -29,7 +29,7 @@ use assets::Assets;
 use files::{Disk, MAX_TEXT};
 use report::{Output, Source};
 use stave_intent::Intent;
-use stave_records::{File, Kind};
+use stave_records::File;
 use std::{io, path::Path};
 
 pub const DESCRIPTION: &str = "overtone.mod.toml";
@@ -153,7 +153,7 @@ impl Checker {
         } = description::check(
             &it,
             &src,
-            valid.as_ref().map(|(record, _)| record.text),
+            valid.as_ref().map(|(_, (file, _))| file.tree()),
             target,
             files,
             &mut out,
@@ -223,36 +223,12 @@ fn read_export<'a>(
     src: &Source<'a>,
     out: &mut Output,
 ) -> Option<(File<'a>, stave_records::Export)> {
-    let file = match File::read(Kind::Export, src.text) {
-        Ok(file) => file,
-        Err(e) => {
-            let at = match e {
-                stave_records::Error::Syntax(f) => src.at(f.span),
-                _ => src.beginning(),
-            };
-            out.add(
-                at,
-                "EXPORT001",
-                Severity::Error,
-                format!("Cannot read this export ({e:?})."),
-            );
-            out.skip("export", "Invalid or unsupported export.");
-            return None;
-        }
-    };
-    let t = file.tree();
-    let ex = file.export().expect("checked export kind");
-    if !ex.unread.is_empty() {
-        for id in ex.unread {
-            out.add(
-                src.at(t.key_span(id)),
-                "EXPORT002",
-                Severity::Error,
-                format!("Unrecognized or malformed export entry {:?}.", t.key(id)),
-            );
-        }
-        out.skip("export", "Cannot rely on a partial export.");
-        return None;
-    }
-    Some((file, ex))
+    native::export::read(src.text)
+        .map_err(|issues| {
+            for issue in issues {
+                out.add(src.at(issue.at), issue.code, Severity::Error, issue.message);
+            }
+            out.skip("export", "A complete, readable export is required.");
+        })
+        .ok()
 }

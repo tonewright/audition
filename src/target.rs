@@ -15,6 +15,7 @@ const MAX_FORM_ID: u32 = 0x00ff_ffff;
 /// None means unknown. Selectors are the complete accepted spellings (including aliases).
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct Target {
     pub schema: u32,
     pub game: String,
@@ -55,6 +56,34 @@ pub struct Resolved {
 }
 
 impl Target {
+    /// Start with the native defaults and no optional host evidence.
+    /// [`crate::Checker::with_target`] validates the complete profile.
+    ///
+    /// ```
+    /// let mut target = audition::Target::new("sample", "Dancer", "1.0");
+    /// target.parameter_rows = Some(128);
+    /// let checker = audition::Checker::new().with_target(target).unwrap();
+    /// ```
+    pub fn new(
+        game: impl Into<String>,
+        object: impl Into<String>,
+        runtime: impl Into<String>,
+    ) -> Self {
+        Self {
+            schema: 1,
+            game: game.into(),
+            object: object.into(),
+            runtime: runtime.into(),
+            figures: None,
+            forms: Vec::new(),
+            selectors: None,
+            parameter_rows: None,
+            spring_limit: None,
+            meshes: BTreeMap::new(),
+            resolved: None,
+        }
+    }
+
     pub fn from_toml(text: &str) -> Result<Self, String> {
         let target: Self = toml::from_str(text).map_err(|e| e.to_string())?;
         target.validate()?;
@@ -157,13 +186,14 @@ pub(crate) fn selectors(
         );
         return;
     };
+    let mut corrections = BTreeMap::new();
     for &table in &it.bones {
         if let Some(list) = it.tree.get(table, "bones") {
             for id in it.tree.children(list) {
                 if let Some(name) = it.string(id)
                     && !known.contains(name.as_ref())
                 {
-                    out.add(
+                    let finding = out.add(
                         src.at(it.tree.span(id)),
                         "BONE001",
                         Error,
@@ -172,6 +202,13 @@ pub(crate) fn selectors(
                             it.key(table)
                         ),
                     );
+                    finding.suggestion = corrections
+                        .entry(name.into_owned())
+                        .or_insert_with_key(|name| {
+                            stave_schema::correction(name, known.iter().map(String::as_str))
+                                .map(str::to_owned)
+                        })
+                        .clone();
                 }
             }
         }

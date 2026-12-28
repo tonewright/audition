@@ -1,4 +1,6 @@
 use super::MAIN;
+#[path = "preflight/ranges.rs"]
+mod ranges;
 use audition::native::runtime::{Matches, Textures};
 use audition::{Checker, DESCRIPTION, EXPORT, Evidence, Files, Report, Target};
 use std::io;
@@ -22,6 +24,7 @@ impl Files for Snapshot {
     fn size(&self, path: &str) -> io::Result<u64> {
         Ok(match path {
             "Index.buf" => 12,
+            "Odd.buf" => 13,
             "Position.buf" => 36,
             "Ink.dds" | "test.hlsl" => 16,
             _ => return Err(io::ErrorKind::NotFound.into()),

@@ -328,20 +328,14 @@ impl<'a> Assets<'a> {
                             limit: u64::from(vertices) * u64::from(stride),
                             constraint: crate::Constraint::Exact,
                         });
-                    } else if let Some(size) = size
+                    } else if width.is_none()
+                        && let Some(size) = size
                         && size % u64::from(stride) != 0
                     {
-                        if width.is_some() {
-                            let message = format!(
-                                "Index file {file:?} has {size} bytes, incompatible with {stride}-byte indices."
-                            );
-                            out.add(at(), "BUFFER004", Error, message);
-                        } else {
-                            let message = format!(
-                                "Stream {key:?} has {size} bytes. Check padding for {stride}-byte records."
-                            );
-                            out.add(at(), "BUFFER003", Warning, message);
-                        }
+                        let message = format!(
+                            "Stream {key:?} has {size} bytes. Check padding for {stride}-byte records."
+                        );
+                        out.add(at(), "BUFFER003", Warning, message);
                     }
                 }
             }
@@ -405,5 +399,15 @@ impl<'a> Assets<'a> {
                 }
             }
         }
+        native::geometry::Plan::of(t, ex).check(
+            |file| self.entries.get(&(false, resolve("", file)?))?.size,
+            |issue| {
+                if issue.code == "index_format" {
+                    out.skip(issue.code, issue.message);
+                } else {
+                    out.add(src.at(issue.at), issue.code, Error, issue.message);
+                }
+            },
+        );
     }
 }
