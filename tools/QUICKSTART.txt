@@ -1,0 +1,22 @@
+Audition checks native Overtone mods without changing their files.
+
+Extract the whole archive. Open a terminal in the folder containing this file.
+Replace the example path with the folder that contains overtone.mod.toml.
+
+Windows PowerShell
+  .\audition.exe check "C:\Mods\My Mod"
+
+Linux and macOS
+  ./audition check "/path/to/My Mod"
+
+Try the included example
+  .\audition.exe check examples/two-forms --target examples/target.toml
+
+On Linux and macOS use ./audition in place of .\audition.exe.
+The example deliberately reports three errors and exits with code 1.
+
+Use --json for automation. Exit 0 means the check passed, 1 means the check
+failed, 2 means the command could not run, and 3 means checks need more evidence.
+
+Documentation and source
+  https://github.com/tonewright/audition

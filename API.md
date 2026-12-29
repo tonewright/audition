@@ -1,10 +1,11 @@
 # Audition API
 
-Add the library from Git. Pin a commit with `rev` for reproducible builds.
+Add the library from Git at a release tag. To pin an exact commit, use `rev`
+in place of `tag`.
 
 ```toml
 [dependencies]
-audition = { git = "https://github.com/tonewright/audition" }
+audition = { git = "https://github.com/tonewright/audition", tag = "v0.1.0" }
 ```
 
 ## Choose an entry point

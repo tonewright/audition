@@ -1,6 +1,6 @@
 [package]
 name = "audition-native"
-version = "0.1.0-dev"
+version.workspace = true
 edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Native validation rules for hosts with decoded mod data"

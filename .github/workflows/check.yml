@@ -15,17 +15,29 @@ env:
 jobs:
   test:
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
       - run: rustup show active-toolchain
       - run: python tools/dependencies.py
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --locked --all-targets -- -D warnings
       - run: cargo test --workspace --locked
       - run: cargo doc --workspace --locked --no-deps
-      - run: cargo build --locked --release -p audition-cli
+      - name: Build, extract and test the CLI archive
+        run: python -B tools/package.py
+      - uses: actions/upload-artifact@v6
+        if: github.event_name != 'pull_request'
+        with:
+          name: audition-${{ matrix.os }}
+          path: target/dist/audition-*
+          if-no-files-found: error
+          compression-level: 0

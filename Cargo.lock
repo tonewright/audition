@@ -69,7 +69,7 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
 name = "audition"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "audition-native",
  "blake3",
@@ -88,7 +88,7 @@ dependencies = [
 
 [[package]]
 name = "audition-cli"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "audition",
  "clap",
@@ -98,7 +98,7 @@ dependencies = [
 
 [[package]]
 name = "audition-native"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "blake3",
  "contained",

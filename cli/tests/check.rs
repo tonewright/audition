@@ -5,6 +5,19 @@ use std::{
 };
 use tempfile::{TempDir, tempdir};
 
+#[test]
+fn version_uses_the_installed_command_name() {
+    let output = Command::new(env!("CARGO_BIN_EXE_audition"))
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim(),
+        format!("audition {}", env!("CARGO_PKG_VERSION"))
+    );
+}
+
 fn folder(description: &str) -> TempDir {
     let dir = tempdir().unwrap();
     fs::create_dir(dir.path().join(".overtone")).unwrap();

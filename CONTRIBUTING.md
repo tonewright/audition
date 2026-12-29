@@ -37,6 +37,16 @@ cargo doc --workspace --locked --no-deps
 cargo build --release --locked -p audition-cli
 ```
 
+## CLI archives
+
+Run `python -B tools/package.py` from the repository root on Windows x64, Linux
+x64 or macOS on Apple silicon. The script builds the native release, packages
+the CLI with its notices and example, and runs the extracted executable.
+The archives in `target/dist` use the version in the workspace manifest.
+CI builds the same archives and leaves publication to maintainers.
+
+## Regression tests
+
 Add a regression test that fails before the fix and a nearby example that must
 remain valid. For changes to file access, exercise both the default boundary and
 an explicitly authorized library. For changes to output, compare the CLI JSON

@@ -23,14 +23,20 @@ It runs without a launcher or game and leaves the mod untouched.
 
 ## Install
 
-From a checkout with Rust 1.95 and Git, run
+[Download the CLI](https://github.com/tonewright/audition/releases/latest)
+for Windows x64, Linux x64 or macOS on Apple silicon. Extract the archive and
+open a terminal in the extracted folder. Give Audition the folder containing
+`overtone.mod.toml`.
 
-```sh
-cargo install --locked --path cli
-audition check path/to/mod
+```powershell
+.\audition.exe check "C:\Mods\My Mod"
 ```
 
-Give Audition the folder containing `overtone.mod.toml`.
+On Linux and macOS, run `./audition check path/to/mod`. To use `audition`
+from any directory, put the executable on your `PATH`.
+
+To build from source with Rust 1.95 and Git, run
+`cargo install --locked --path cli` from the repository root.
 
 ## Command line
 

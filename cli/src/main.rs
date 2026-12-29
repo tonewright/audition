@@ -9,7 +9,11 @@ use std::{
 };
 
 #[derive(Parser)]
-#[command(version, about = "Read-only checks for native Overtone mod folders")]
+#[command(
+    name = "audition",
+    version,
+    about = "Read-only checks for native Overtone mod folders"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
