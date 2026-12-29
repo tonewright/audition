@@ -79,8 +79,53 @@ pub fn surface(
     }
 }
 
+/// Only a readable layer row can take ownership of triangles. A named
+/// source may still be unresolved, which is a separate binding diagnostic.
+pub fn owns_draw(tree: &stave_doc::Tree<'_>, item: Id) -> bool {
+    crate::geometry::layer_range(tree, item).is_some()
+        && tree
+            .get(item, "source")
+            .is_none_or(|id| tree.shape(id) == stave_doc::Shape::String)
+}
+
+/// A row is identified within its component, even if a layer name repeats.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) struct Draw {
+    pub mesh: String,
+    pub number: u32,
+    pub row: usize,
+    pub name: String,
+}
+
+/// Exported triangles that no placed layer consumed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Orphan(pub(crate) Draw);
+
+impl Orphan {
+    pub const CODE: &'static str = "LAYER001";
+
+    /// Supply the zero-based row in the original layers array, including
+    /// ignored siblings. Invalid names have their own declaration error.
+    pub fn check(mesh: &str, number: u32, row: usize, name: &str, claimed: bool) -> Option<Self> {
+        (!claimed && !name.trim().is_empty()).then(|| {
+            Self(Draw {
+                mesh: mesh.into(),
+                number,
+                row,
+                name: name.into(),
+            })
+        })
+    }
+
+    pub fn message(&self) -> String {
+        format!(
+            "{} Bind a matching layer to this part or remove entry {} from `layers`.",
+            unclaimed(&self.0.name, self.0.number, &self.0.mesh),
+            self.0.row.saturating_add(1)
+        )
+    }
+}
+
 pub fn unclaimed(name: &str, number: u32, mesh: &str) -> String {
-    format!(
-        "the export gives `{name}` triangles of its own on part {number} of mesh `{mesh}`, which no `[layer]` there takes"
-    )
+    format!("No layer owns draw {name:?} on part {number} of mesh {mesh:?}.")
 }

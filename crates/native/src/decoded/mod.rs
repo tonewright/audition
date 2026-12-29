@@ -51,6 +51,37 @@ pub fn unbound<'a>(
         .find(|v| *v != external && !held.contains(&v.to_ascii_lowercase()))
 }
 
+/// Locate unresolved layer draws in the original export. Never apply an
+/// offset from the host's rewritten text to a different source record.
+pub fn unclaimed_layers<'a, H: Host>(
+    plan: &crate::geometry::Plan,
+    export: &str,
+    orphans: impl Iterator<Item = &'a crate::layer::Orphan>,
+) -> Vec<Report<H>> {
+    let lines = std::cell::LazyCell::new(|| stave_doc::Lines::of(export));
+    orphans
+        .map(|orphan| {
+            let what = orphan.message();
+            match plan.layers.get(&orphan.0) {
+                Some(at) => Report {
+                    line: lines.at(at.from as usize) as usize + 1,
+                    found: Found::Export {
+                        code: crate::layer::Orphan::CODE,
+                        what,
+                    },
+                },
+                None => Report {
+                    line: 1,
+                    found: Found::UncheckedExport {
+                        check: "layer_location",
+                        what: format!("Cannot locate the corresponding export row. {what}"),
+                    },
+                },
+            }
+        })
+        .collect()
+}
+
 pub fn finish<H: Host>(mut out: Vec<Report<H>>) -> Vec<Report<H>> {
     out.sort_by_key(|r| r.line);
     let mut seen = BTreeSet::new();

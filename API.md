@@ -106,6 +106,13 @@ in the original export. `Report::unchecked()` identifies coverage gaps and
 checks separately from findings. `Plan::review` also exposes these distinctions
 through `geometry::Kind` for custom readers.
 
+For layer draws, call `native::layer::Orphan::check` with the mesh key, part
+number, zero-based position in the original `layers` array, name and whether
+the layer took the draw. Count ignored rows when computing the position.
+Pass the unclaimed draws to `native::decoded::unclaimed_layers` with the plan
+and original export from the same snapshot. A missing location is unchecked.
+`Files::export` alone cannot infer layer ownership.
+
 ## Asset access
 
 `Checker::check` confines paths to the mod. A part texture starts in its mesh

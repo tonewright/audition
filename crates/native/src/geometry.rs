@@ -110,6 +110,7 @@ pub struct Plan {
     streams: Vec<Stream>,
     inputs: Vec<(Span, String)>,
     faults: Vec<Problem>,
+    pub(crate) layers: std::collections::BTreeMap<crate::layer::Draw, Span>,
 }
 
 impl Plan {
@@ -124,9 +125,23 @@ impl Plan {
     }
 
     pub fn of(tree: &Tree<'_>, export: &stave_records::Export) -> Self {
+        Self::build(tree, export, true)
+    }
+
+    /// Check streams when the caller already has the layer locations.
+    pub fn review_files(
+        tree: &Tree<'_>,
+        export: &stave_records::Export,
+        size: impl FnMut(&str, Span) -> Option<u64>,
+        report: impl FnMut(Diagnostic),
+    ) {
+        Self::build(tree, export, false).review(size, |_| false, report);
+    }
+
+    fn build(tree: &Tree<'_>, export: &stave_records::Export, locate: bool) -> Self {
         let mut plan = Self::default();
         for mesh in &export.meshes {
-            plan.mesh(tree, mesh);
+            plan.mesh(tree, mesh, locate);
             plan.inputs(tree, mesh);
         }
         plan
@@ -209,7 +224,7 @@ impl Plan {
         binding
     }
 
-    fn mesh(&mut self, tree: &Tree<'_>, mesh: &Mesh) {
+    fn mesh(&mut self, tree: &Tree<'_>, mesh: &Mesh, locate: bool) {
         let default = mesh.buffers.map_or(Binding::Absent, |id| {
             self.streams(tree, id, mesh.vertices, Binding::Absent)
         });
@@ -233,27 +248,32 @@ impl Plan {
                 );
                 continue;
             }
-            for item in tree.children(layers) {
+            for (row, item) in tree.children(layers).enumerate() {
                 let name = tree.get(item, "layer");
-                if name
-                    .and_then(|id| tree.string(id))
-                    .is_none_or(|s| s.trim().is_empty())
-                {
+                let Some((id, label)) = name
+                    .and_then(|id| tree.string(id).map(|s| (id, s)))
+                    .filter(|(_, s)| !s.trim().is_empty())
+                else {
                     self.problem(
                         tree.span(name.unwrap_or(item)),
                         "LAYER002",
                         "Expected a nonempty layer name in this draw.",
                     );
                     continue;
+                };
+                let range = layer_range(tree, item);
+                if locate && range.is_some() {
+                    self.layers.insert(
+                        crate::layer::Draw {
+                            mesh: tree.key(mesh.table).into(),
+                            number: component.number,
+                            row,
+                            name: label.into_owned(),
+                        },
+                        tree.span(id),
+                    );
                 }
-                self.draw(
-                    tree,
-                    item,
-                    layer_range(tree, item),
-                    "layer",
-                    default,
-                    &sources,
-                );
+                self.draw(tree, item, range, "layer", default, &sources);
             }
         }
     }

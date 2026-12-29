@@ -74,7 +74,9 @@ Runs and layers use `at = [first, count]` in indices. Both values must fit an
 unsigned 32-bit integer. An omitted list is valid. Each listed draw needs a
 range, including the first and last rows of a mixed list. A missing or malformed
 range produces `RANGE001`. A malformed layer list or a missing, blank or
-non-string layer name produces `LAYER002`.
+non-string layer name produces `LAYER002`. An unclaimed layer draw produces
+`LAYER001` at its name in the export. Entry numbers start at one within each
+`layers` array, so repeated names on the same line remain distinguishable.
 
 A zero count draws nothing. A nonempty draw without an effective index buffer
 produces `BUFFER006`. Otherwise `first + count` must fit the selected buffer.

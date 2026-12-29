@@ -1,14 +1,16 @@
 use super::*;
+use audition::native::layer::Orphan;
 
 fn export() -> String {
     MAIN.to_owned()
 }
 
-fn verify(body: &str, export: String, expected: &[(&str, usize)]) {
+fn verify(body: &str, export: String, expected: &[(&str, usize)], orphans: &[Orphan]) {
     let text = format!("format=98\nid='sample'\n{body}");
     let snapshot = Snapshot(text, export);
+    let plan = audition::native::geometry::Plan::read(&snapshot.1);
     let embedded = audition::native::decoded::Files::default().export::<super::super::Host>(
-        &audition::native::geometry::Plan::read(&snapshot.1),
+        &plan,
         &snapshot.1,
         |_| false,
         |file| {
@@ -18,7 +20,13 @@ fn verify(body: &str, export: String, expected: &[(&str, usize)]) {
                 .map_err(audition::native::decoded::ReadError::Io)
         },
     );
-    let mut actual = embedded
+    let layers = audition::native::decoded::unclaimed_layers::<super::super::Host>(
+        &plan,
+        &snapshot.1,
+        orphans.iter(),
+    );
+    let reports = audition::native::decoded::finish(embedded.into_iter().chain(layers).collect());
+    let mut actual = reports
         .iter()
         .map(|r| {
             use audition::native::decoded::Found;
@@ -32,13 +40,7 @@ fn verify(body: &str, export: String, expected: &[(&str, usize)]) {
         })
         .collect::<Vec<_>>();
     actual.sort_unstable();
-    // The full checker also binds layer owners against the description.
-    let geometry: Vec<_> = expected
-        .iter()
-        .copied()
-        .filter(|(code, _)| *code != "LAYER001")
-        .collect();
-    assert_eq!(actual, geometry);
+    assert_eq!(actual, expected);
     let report = Checker::new().check_files(&snapshot).unwrap();
     if expected == [("index_format", 5)] {
         assert_eq!(report.status(), audition::Status::Incomplete);
@@ -89,7 +91,7 @@ macro_rules! stream {
     ($name:ident, $body:expr, $export:expr $(, ($code:literal, $line:literal))*) => {
         #[test]
         fn $name() {
-            verify($body, $export, &[$(($code, $line)),*]);
+            verify($body, $export, &[$(($code, $line)),*], &[]);
         }
     };
 }
@@ -166,14 +168,100 @@ stream!(
     "",
     without_index().replace("at=[0,3]", "at=[0,0]")
 );
-stream!(
-    no_index_layer,
-    "",
-    without_index() + "layers=[{layer=\"Missing\",at=[0,3]}]\n",
-    ("BUFFER006", 8),
-    ("BUFFER006", 9),
-    ("LAYER001", 9)
-);
+#[test]
+fn no_index_layer() {
+    verify(
+        "",
+        without_index() + "layers=[{layer=\"Missing\",at=[0,3]}]\n",
+        &[("BUFFER006", 8), ("BUFFER006", 9), ("LAYER001", 9)],
+        &[Orphan::check("main", 4, 0, "Missing", false).unwrap()],
+    );
+}
+
+#[test]
+fn same_line_repeats_keep_distinct_draws() {
+    let source = export() + "layers=[{layer='X',at=[0,3]},{layer='X',at=[0,3]}]\n";
+    let rows = [0, 1].map(|row| Orphan::check("main", 4, row, "X", false).unwrap());
+    verify("", source, &[("LAYER001", 10), ("LAYER001", 10)], &rows);
+}
+
+#[test]
+fn malformed_sources_cannot_own_draws() {
+    verify(
+        "",
+        export() + "layers=[{layer='X',at=[0,3],source=4}]\n",
+        &[("SOURCE001", 10)],
+        &[],
+    );
+}
+
+#[test]
+fn only_the_first_matching_draw_is_claimed() {
+    let source = export() + "layers=[\n {layer='Trim',at=[0,3]},\n {layer='Trim',at=[0,3]}]\n";
+    assert!(Orphan::check("main", 4, 0, "Trim", true).is_none());
+    verify(
+        OWNER,
+        source,
+        &[("LAYER001", 12)],
+        &[Orphan::check("main", 4, 1, "Trim", false).unwrap()],
+    );
+}
+
+#[test]
+fn ignored_siblings_do_not_renumber_layers() {
+    let source = export()
+        + "layers=[\n {layer=' ',at=[0,3]},\n {layer='Trim'},\n {layer='Trim',at=[0,3]}]\n";
+    assert!(Orphan::check("main", 4, 0, " ", false).is_none());
+    verify(
+        "",
+        source,
+        &[("LAYER001", 13), ("LAYER002", 11), ("RANGE001", 12)],
+        &[Orphan::check("main", 4, 2, "Trim", false).unwrap()],
+    );
+}
+
+#[test]
+fn only_the_original_mesh_part_name_and_row_can_supply_the_site() {
+    use audition::native::{decoded, geometry::Plan};
+    let text = export() + "layers=[{\n layer='Trim',at=[0,3]}]\n";
+    let plan = Plan::read(&text);
+    for (mesh, part, row, name) in [
+        ("other", 4, 0, "Trim"),
+        ("main", 5, 0, "Trim"),
+        ("main", 4, 1, "Trim"),
+        ("main", 4, 0, "Gone"),
+    ] {
+        let orphan = Orphan::check(mesh, part, row, name, false).unwrap();
+        let reports =
+            decoded::unclaimed_layers::<super::super::Host>(&plan, &text, std::iter::once(&orphan));
+        assert!(matches!(
+            reports.as_slice(),
+            [decoded::Report {
+                found: decoded::Found::UncheckedExport {
+                    check: "layer_location",
+                    ..
+                },
+                ..
+            }]
+        ));
+    }
+    let orphan = Orphan::check("main", 4, 0, "Trim", false).unwrap();
+    let reports =
+        decoded::unclaimed_layers::<super::super::Host>(&plan, &text, std::iter::once(&orphan));
+    let folder = Checker::new()
+        .check_files(&Snapshot("format=98\nid='sample'\n".into(), text))
+        .unwrap();
+    let [finding] = folder.findings() else {
+        panic!("{folder:?}")
+    };
+    assert_eq!(finding.location.file, EXPORT);
+    assert_eq!(finding.location.line, 11);
+    assert_eq!(reports[0].line, finding.location.line);
+    assert_eq!(
+        reports[0].found.to_string(),
+        format!("{}: {}", finding.code, finding.message)
+    );
+}
 stream!(
     bad_override_index,
     "",

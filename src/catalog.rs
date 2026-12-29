@@ -271,12 +271,12 @@ impl Catalog {
                 let eligible = placement && visible;
                 let ordinal = owners.len();
                 if let Some(layers) = t.get(part.table, "layers") {
-                    for item in t.children(layers) {
+                    for (row, item) in t.children(layers).enumerate() {
                         let Some(id) = t.get(item, "layer") else {
                             continue;
                         };
                         let Some(layer) = t.string(id) else { continue };
-                        if native::geometry::layer_range(t, item).is_none() {
+                        if !native::layer::owns_draw(t, item) {
                             continue;
                         }
                         let source = sourced(item);
@@ -286,7 +286,7 @@ impl Catalog {
                             .or_default()
                             .entry(layer.to_string())
                             .or_insert(source);
-                        triangles.push((ordinal, layer, id, part.number, key));
+                        triangles.push((ordinal, layer, id, part.number, key, row));
                     }
                 }
                 for (i, run) in part.runs.iter().enumerate() {
@@ -392,13 +392,14 @@ impl Catalog {
             slots.check(it, &requests, c.complete, &mut c.issues);
         }
         let mut claimed = resolved.claimed;
-        for (part, layer, id, number, mesh) in triangles {
-            if !claimed.remove(&(part, layer.to_string())) {
+        for (part, layer, id, number, mesh, row) in triangles {
+            let taken = claimed.remove(&(part, layer.to_string()));
+            if let Some(issue) = native::layer::Orphan::check(mesh, number, row, &layer, taken) {
                 out.add(
                     record.at(t.span(id)),
-                    "LAYER001",
+                    native::layer::Orphan::CODE,
                     Error,
-                    native::layer::unclaimed(&layer, number, mesh),
+                    issue.message(),
                 );
             }
         }

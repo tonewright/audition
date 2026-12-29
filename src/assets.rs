@@ -271,9 +271,10 @@ impl<'a> Assets<'a> {
     pub fn buffers(&mut self, ex: &Export, t: &Tree<'_>, src: &Source<'_>, out: &mut Output) {
         use native::geometry::{Kind, Plan};
         let mut diagnostics = Vec::new();
-        Plan::of(t, ex).review(
+        Plan::review_files(
+            t,
+            ex,
             |file, span| self.inspect("", file, Use::Buffer, || src.at(span), out),
-            |_| false,
             |issue| diagnostics.push(issue),
         );
         for issue in diagnostics {
