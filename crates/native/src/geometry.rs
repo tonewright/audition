@@ -42,19 +42,58 @@ pub fn layer_range(tree: &Tree<'_>, item: Id) -> Option<[u32; 2]> {
     Some([next()?, next()?])
 }
 
-struct Index {
+/// Portable outcome. Missing evidence is distinct from invalid input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Error,
+    Warning,
+    Unchecked,
+    WrongSize { actual: u64, expected: u64 },
+}
+
+#[derive(Clone, Debug)]
+pub struct Diagnostic {
+    pub at: Span,
+    pub code: &'static str,
+    pub message: String,
+    pub kind: Kind,
+}
+
+impl From<Problem> for Diagnostic {
+    fn from(p: Problem) -> Self {
+        Self {
+            at: p.at,
+            code: p.code,
+            message: p.message,
+            kind: Kind::Error,
+        }
+    }
+}
+
+struct Stream {
     path: String,
     file: Span,
+    key: String,
     format: Span,
     width: Option<u32>,
+    stride: Option<u32>,
+    vertices: Option<u32>,
     draws: Vec<(Span, [u32; 2])>,
 }
 
-/// Index declarations and draw locations for one immutable export.
+#[derive(Clone, Copy)]
+enum Binding {
+    Absent,
+    Invalid,
+    Bound(usize),
+}
+
+/// File declarations and draw locations for one immutable export.
 /// File lengths are deliberately supplied anew on every check.
 #[derive(Default)]
 pub struct Plan {
-    indices: Vec<Index>,
+    streams: Vec<Stream>,
+    inputs: Vec<(Span, String)>,
     faults: Vec<Problem>,
 }
 
@@ -73,135 +112,325 @@ impl Plan {
         let mut plan = Self::default();
         for mesh in &export.meshes {
             plan.mesh(tree, mesh);
+            plan.inputs(tree, mesh);
         }
         plan
     }
 
-    fn mesh(&mut self, tree: &Tree<'_>, mesh: &Mesh) {
-        let mut index = |table| {
-            let stream = tree.get(table, "index")?;
-            let at = tree.get(stream, "file")?;
-            let path = tree.string(at)?.into_owned();
+    fn problem(&mut self, at: Span, code: &'static str, message: impl Into<String>) {
+        self.faults.push(Problem {
+            at,
+            code,
+            message: message.into(),
+        });
+    }
+
+    fn streams(
+        &mut self,
+        tree: &Tree<'_>,
+        table: Id,
+        vertices: Option<u32>,
+        mut binding: Binding,
+    ) -> Binding {
+        for (key, stream) in tree.entries(table) {
+            let index = key == "index";
+            if index {
+                // Inheritance applies only when the override is absent.
+                binding = Binding::Invalid;
+            }
+            let Some((id, file)) = tree
+                .get(stream, "file")
+                .and_then(|id| tree.string(id).map(|name| (id, name)))
+            else {
+                self.problem(
+                    tree.key_span(stream),
+                    "BUFFER001",
+                    format!("Expected a file name for stream {key:?}."),
+                );
+                continue;
+            };
+            if file.is_empty() {
+                self.problem(
+                    tree.span(id),
+                    "PATH001",
+                    format!(
+                        "The file path for stream {key:?} is empty. Supply a buffer file name."
+                    ),
+                );
+                continue;
+            }
             let format = tree.get(stream, "format");
             let width = format
+                .filter(|_| index)
                 .and_then(|id| tree.string(id))
                 .and_then(|f| crate::index_width(&f));
-            let slot = self.indices.len();
-            self.indices.push(Index {
-                path,
-                file: tree.span(at),
-                format: tree.span(format.unwrap_or(at)),
+            let stride = tree
+                .get(stream, "stride")
+                .and_then(|id| tree.integer(id))
+                .and_then(|n| u32::try_from(n).ok());
+            // Typed indices use the format's width. Their declared stride may be zero.
+            let stride = stride.map(|n| width.unwrap_or(n)).filter(|&n| n > 0);
+            if stride.is_none() {
+                self.problem(
+                    tree.key_span(stream),
+                    "BUFFER002",
+                    format!("Expected a positive stride for stream {key:?}."),
+                );
+            }
+            if index {
+                binding = Binding::Bound(self.streams.len());
+            }
+            self.streams.push(Stream {
+                path: file.into_owned(),
+                file: tree.span(id),
+                key: key.into(),
+                format: tree.span(format.unwrap_or(id)),
                 width,
+                stride,
+                vertices,
                 draws: Vec::new(),
             });
-            Some(slot)
-        };
-        let default = mesh.buffers.and_then(&mut index);
+        }
+        binding
+    }
+
+    fn mesh(&mut self, tree: &Tree<'_>, mesh: &Mesh) {
+        let default = mesh.buffers.map_or(Binding::Absent, |id| {
+            self.streams(tree, id, mesh.vertices, Binding::Absent)
+        });
         let sources: std::collections::BTreeMap<_, _> = mesh
             .sources
             .iter()
-            .map(|&id| {
-                // An omitted override inherits the default. An unreadable override cannot.
-                let slot = if tree.get(id, "index").is_some() {
-                    index(id)
-                } else {
-                    default
-                };
-                (tree.key(id), slot)
-            })
+            .map(|&id| (tree.key(id), self.streams(tree, id, None, default)))
             .collect();
-        let mut draw = |item, range: Option<[u32; 2]>, kind: &str| {
-            let at = tree.get(item, "at");
-            let Some(range) = range else {
-                self.faults.push(Problem{
-                    at:tree.span(at.unwrap_or(item)),code:"RANGE001",
-                    message:format!("Invalid {kind} range. Set `at = [first, count]` using two unsigned 32-bit integers."),
-                });
-                return;
-            };
-            let slot = if let Some(id) = tree.get(item, "source") {
-                let Some(slot) = tree.string(id).and_then(|name| sources.get(name.as_ref())) else {
-                    self.faults.push(Problem {
-                        at:tree.span(id), code:"SOURCE001",
-                        message: format!("Unknown mesh source {}. Declare it on this mesh or omit `source` to use the mesh buffers.",tree.text(id)),
-                    });
-                    return;
-                };
-                *slot
-            } else {
-                default
-            };
-            // Zero-count rows are placeholders.
-            if range[1] != 0
-                && let Some(slot) = slot
-            {
-                self.indices[slot]
-                    .draws
-                    .push((tree.span(at.unwrap_or(item)), range));
-            }
-        };
         for component in &mesh.components {
             for run in &component.runs {
-                if run.range.is_some() || tree.get(run.table, "at").is_some() {
-                    draw(run.table, run.range, "run")
-                }
+                self.draw(tree, run.table, run.range, "run", default, &sources);
             }
-            if let Some(layers) = tree.get(component.table, "layers") {
-                for item in tree.children(layers) {
-                    if tree.get(item, "layer").is_none() {
-                        continue;
-                    }
-                    draw(item, layer_range(tree, item), "layer");
+            let Some(layers) = tree.get(component.table, "layers") else {
+                continue;
+            };
+            if tree.shape(layers) != Shape::Array {
+                self.problem(tree.span(layers),"LAYER002","Expected an array of layer draws. Give each draw a layer name and an index range.");
+                continue;
+            }
+            for item in tree.children(layers) {
+                let name = tree.get(item, "layer");
+                if name
+                    .and_then(|id| tree.string(id))
+                    .is_none_or(|s| s.trim().is_empty())
+                {
+                    self.problem(
+                        tree.span(name.unwrap_or(item)),
+                        "LAYER002",
+                        "Expected a nonempty layer name in this draw.",
+                    );
+                    continue;
                 }
+                self.draw(
+                    tree,
+                    item,
+                    layer_range(tree, item),
+                    "layer",
+                    default,
+                    &sources,
+                );
             }
         }
     }
 
-    /// Missing and empty files already have their own diagnostics.
-    pub fn check(
+    fn draw(
+        &mut self,
+        tree: &Tree<'_>,
+        item: Id,
+        range: Option<[u32; 2]>,
+        kind: &str,
+        default: Binding,
+        sources: &std::collections::BTreeMap<&str, Binding>,
+    ) {
+        let at = tree.span(tree.get(item, "at").unwrap_or(item));
+        if range.is_none() {
+            self.problem(at,"RANGE001",format!("Invalid {kind} range. Set `at = [first, count]` using two unsigned 32-bit integers."));
+        }
+        let binding = if let Some(id) = tree.get(item, "source") {
+            let Some(slot) = tree.string(id).and_then(|name| sources.get(name.as_ref())) else {
+                self.problem(tree.span(id),"SOURCE001",format!("Unknown mesh source {}. Declare it on this mesh or omit `source` to use the mesh buffers.",tree.text(id)));
+                return;
+            };
+            *slot
+        } else {
+            default
+        };
+        let Some(range) = range.filter(|r| r[1] != 0) else {
+            return;
+        };
+        match binding {
+            Binding::Bound(slot)=>self.streams[slot].draws.push((at,range)),
+            Binding::Absent=>self.problem(at,"BUFFER006",format!("This {kind} draws indices but has no index buffer. Declare one on the mesh or its selected source.")),
+            Binding::Invalid=>{} // The declaration already has its own diagnostic.
+        }
+    }
+
+    /// Check bounds and layouts with the default position stream. The caller
+    /// reports missing and empty files while providing usable lengths.
+    pub fn check(&self, mut size: impl FnMut(&str) -> Option<u64>, report: impl FnMut(Diagnostic)) {
+        self.review(|path, _| size(path), |_| false, report)
+    }
+
+    /// Supply file evidence at its original declaration and any additional
+    /// game-specific vertex slots. A named source may have its own vertex count.
+    pub fn review(
         &self,
-        mut size: impl FnMut(&str) -> Option<u64>,
-        mut report: impl FnMut(Problem),
+        mut size: impl FnMut(&str, Span) -> Option<u64>,
+        vertex: impl Fn(&str) -> bool,
+        mut report: impl FnMut(Diagnostic),
     ) {
         for issue in &self.faults {
-            report(issue.clone());
+            report(issue.clone().into());
         }
-        for index in &self.indices {
-            let path = &index.path;
-            let Some(bytes) = size(path).filter(|&n| n > 0) else {
-                continue;
-            };
-            let Some(stride) = index.width.map(u64::from) else {
-                if !index.draws.is_empty() {
-                    report(Problem {
-                        at: index.format,
-                        code: "index_format",
-                        message: format!(
-                            "Cannot determine the index width of {path:?}. Supply R16_UINT or R32_UINT."
-                        ),
-                    });
-                }
-                continue;
-            };
-            if bytes % stride != 0 {
-                report(Problem {
-                    at: index.file,
-                    code: "BUFFER004",
+        for stream in &self.streams {
+            if let Some(bytes) = size(&stream.path, stream.file).filter(|&n| n > 0) {
+                stream.check(bytes, &vertex, &mut report);
+            }
+        }
+        for (at, path) in &self.inputs {
+            size(path, *at);
+        }
+    }
+}
+
+impl Stream {
+    fn check(
+        &self,
+        bytes: u64,
+        vertex: &impl Fn(&str) -> bool,
+        report: &mut impl FnMut(Diagnostic),
+    ) {
+        let path = &self.path;
+        if let Some(stride) = self.stride {
+            let layout = self
+                .vertices
+                .filter(|_| self.key == "position" || vertex(&self.key))
+                .map(|n| (n, stride));
+            if let Some(crate::FileProblem::Size { vertices, .. }) =
+                crate::file_problem(Some(bytes), layout)
+            {
+                let expected = u64::from(vertices) * u64::from(stride);
+                report(Diagnostic {
+                    at: self.file,
+                    code: "BUFFER005",
+                    kind: Kind::WrongSize {
+                        actual: bytes,
+                        expected,
+                    },
                     message: format!(
-                        "Index file {path:?} has {bytes} bytes, incompatible with {stride}-byte indices."
+                        "File {path:?} has {bytes} bytes. Expected {expected} for {vertices} vertices at stride {stride}."
+                    ),
+                });
+            } else if self.width.is_none() && !bytes.is_multiple_of(u64::from(stride)) {
+                report(Diagnostic {
+                    at: self.file,
+                    code: "BUFFER003",
+                    kind: Kind::Warning,
+                    message: format!(
+                        "Stream {:?} has {bytes} bytes. Check padding for {stride}-byte records.",
+                        self.key
                     ),
                 });
             }
-            let capacity = bytes / stride;
-            for &(at, [first, count]) in &index.draws {
-                if u64::from(first) + u64::from(count) > capacity {
-                    report(Problem {
-                        at,
-                        code: "RANGE002",
-                        message: format!(
-                            "Draw starts at index {first} and needs {count} indices, but {path:?} contains {capacity}. Check the range or re-export the mesh."
-                        ),
-                    });
+        }
+        let Some(stride) = self.width.map(u64::from) else {
+            if !self.draws.is_empty() {
+                report(Diagnostic {
+                    at: self.format,
+                    code: "index_format",
+                    kind: Kind::Unchecked,
+                    message: format!(
+                        "Cannot determine the index width of {path:?}. Supply R16_UINT or R32_UINT."
+                    ),
+                });
+            }
+            return;
+        };
+        if !bytes.is_multiple_of(stride) {
+            report(Diagnostic {
+                at: self.file,
+                code: "BUFFER004",
+                kind: Kind::Error,
+                message: format!(
+                    "Index file {path:?} has {bytes} bytes, incompatible with {stride}-byte indices."
+                ),
+            });
+        }
+        let capacity = bytes / stride;
+        for &(at, [first, count]) in &self.draws {
+            if u64::from(first) + u64::from(count) > capacity {
+                report(Diagnostic {
+                    at,
+                    code: "RANGE002",
+                    kind: Kind::Error,
+                    message: format!(
+                        "Draw starts at index {first} and needs {count} indices, but {path:?} contains {capacity}. Check the range or re-export the mesh."
+                    ),
+                });
+            }
+        }
+    }
+}
+
+impl Plan {
+    fn inputs(&mut self, t: &Tree<'_>, mesh: &Mesh) {
+        let mut input = |id: Id| {
+            if let Some(name) = t.string(id) {
+                self.inputs.push((t.span(id), name.into_owned()));
+            } else {
+                self.problem(t.span(id), "BUFFER001", "Expected an input file name.");
+            }
+        };
+        for &(_, row) in &mesh.remaps {
+            for key in ["forward", "reverse"] {
+                if let Some(id) = t.get(row, key) {
+                    input(id)
+                }
+            }
+        }
+        for &row in &mesh.resources {
+            if let Some(id) = t.path(row, &["start", "file"]) {
+                input(id)
+            }
+        }
+        if let Some(shape) = mesh.shapekeys {
+            for key in ["starts", "ids", "deltas"] {
+                if let Some(id) = t.get(shape, key) {
+                    input(id)
+                }
+            }
+            if let Some(list) = t.get(shape, "from") {
+                for id in t.children(list) {
+                    input(id)
+                }
+            }
+            if let Some(list) = t.get(shape, "recorded") {
+                for row in t.children(list) {
+                    for key in ["starts", "channels", "deltas"] {
+                        if let Some(id) = t.get(row, key) {
+                            input(id)
+                        }
+                    }
+                }
+            }
+        }
+        for &pass in &mesh.passes {
+            for key in ["hlsl", "reads"] {
+                let Some(id) = t.get(pass, key) else { continue };
+                if t.shape(id) == Shape::Table {
+                    for (_, row) in t.entries(id) {
+                        if let Some(id) = t.get(row, "file") {
+                            input(id)
+                        }
+                    }
+                } else {
+                    input(id)
                 }
             }
         }

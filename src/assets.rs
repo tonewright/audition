@@ -7,7 +7,7 @@ use crate::{
     report::{Output, Source},
 };
 use native::shader::{Fallback, fallback};
-use stave_doc::{Id, Shape, Tree};
+use stave_doc::{Id, Tree};
 use stave_intent::Intent;
 use stave_records::Export;
 use std::collections::{BTreeMap, BTreeSet};
@@ -273,141 +273,33 @@ impl<'a> Assets<'a> {
     }
 
     pub fn buffers(&mut self, ex: &Export, t: &Tree<'_>, src: &Source<'_>, out: &mut Output) {
-        for mesh in &ex.meshes {
-            for table in mesh.buffers.into_iter().chain(mesh.sources.iter().copied()) {
-                for (key, stream) in t.entries(table) {
-                    let Some((id, file)) = t
-                        .get(stream, "file")
-                        .and_then(|id| t.string(id).map(|name| (id, name)))
-                    else {
-                        out.add(
-                            src.at(t.key_span(stream)),
-                            "BUFFER001",
-                            Error,
-                            format!("Expected a file name for stream {key:?}."),
-                        );
-                        continue;
-                    };
-                    let at = || src.at(t.span(id));
-                    let size = self.inspect("", &file, Use::Buffer, at, out);
-                    let width = t
-                        .get(stream, "format")
-                        .and_then(|id| t.string(id))
-                        .filter(|_| key == "index")
-                        .and_then(|f| native::index_width(&f));
-                    let stride = t
-                        .get(stream, "stride")
-                        .and_then(|id| t.integer(id))
-                        .and_then(|n| u32::try_from(n).ok());
-                    let stride = match (width, stride) {
-                        (Some(w), Some(_)) => w,
-                        (_, Some(s)) if s > 0 => s,
-                        _ => {
-                            out.add(
-                                src.at(t.key_span(stream)),
-                                "BUFFER002",
-                                Error,
-                                format!("Expected a positive stride for stream {key:?}."),
-                            );
-                            continue;
-                        }
-                    };
-                    if Some(table) == mesh.buffers
-                        && key == "position"
-                        && let Some(native::FileProblem::Size {
-                            bytes,
-                            vertices,
-                            stride,
-                        }) = native::file_problem(size, mesh.vertices.map(|n| (n, stride)))
-                    {
-                        let message = format!(
-                            "Position file {file:?} has {bytes} bytes. Expected {vertices} vertices at stride {stride}."
-                        );
-                        out.add(at(), "BUFFER005", Error, message).counts = Some(crate::Counts {
-                            actual: bytes,
-                            limit: u64::from(vertices) * u64::from(stride),
-                            constraint: crate::Constraint::Exact,
-                        });
-                    } else if width.is_none()
-                        && let Some(size) = size
-                        && size % u64::from(stride) != 0
-                    {
-                        let message = format!(
-                            "Stream {key:?} has {size} bytes. Check padding for {stride}-byte records."
-                        );
-                        out.add(at(), "BUFFER003", Warning, message);
-                    }
+        use native::geometry::{Kind, Plan};
+        let mut diagnostics = Vec::new();
+        Plan::of(t, ex).review(
+            |file, span| self.inspect("", file, Use::Buffer, || src.at(span), out),
+            |_| false,
+            |issue| diagnostics.push(issue),
+        );
+        for issue in diagnostics {
+            let at = src.at(issue.at);
+            match issue.kind {
+                Kind::Unchecked => out.skip(issue.code, issue.message),
+                Kind::WrongSize { actual, expected } => {
+                    out.add(at, issue.code, Error, issue.message).counts = Some(crate::Counts {
+                        actual,
+                        limit: expected,
+                        constraint: crate::Constraint::Exact,
+                    });
                 }
-            }
-            let mut input = |id: Id| {
-                if let Some(name) = t.string(id) {
-                    self.inspect("", &name, Use::Buffer, || src.at(t.span(id)), out);
-                } else {
-                    out.add(
-                        src.at(t.span(id)),
-                        "BUFFER001",
-                        Error,
-                        "Expected an input file name.",
-                    );
-                }
-            };
-            for &(_, row) in &mesh.remaps {
-                for key in ["forward", "reverse"] {
-                    if let Some(id) = t.get(row, key) {
-                        input(id)
-                    }
-                }
-            }
-            for &row in &mesh.resources {
-                if let Some(id) = t.path(row, &["start", "file"]) {
-                    input(id)
-                }
-            }
-            if let Some(shape) = mesh.shapekeys {
-                for key in ["starts", "ids", "deltas"] {
-                    if let Some(id) = t.get(shape, key) {
-                        input(id)
-                    }
-                }
-                if let Some(list) = t.get(shape, "from") {
-                    for id in t.children(list) {
-                        input(id)
-                    }
-                }
-                if let Some(list) = t.get(shape, "recorded") {
-                    for row in t.children(list) {
-                        for key in ["starts", "channels", "deltas"] {
-                            if let Some(id) = t.get(row, key) {
-                                input(id)
-                            }
-                        }
-                    }
-                }
-            }
-            for &pass in &mesh.passes {
-                for key in ["hlsl", "reads"] {
-                    let Some(id) = t.get(pass, key) else { continue };
-                    if t.shape(id) == Shape::Table {
-                        for (_, row) in t.entries(id) {
-                            if let Some(id) = t.get(row, "file") {
-                                input(id)
-                            }
-                        }
+                Kind::Error | Kind::Warning => {
+                    let severity = if issue.kind == Kind::Warning {
+                        Warning
                     } else {
-                        input(id)
-                    }
+                        Error
+                    };
+                    out.add(at, issue.code, severity, issue.message);
                 }
             }
         }
-        native::geometry::Plan::of(t, ex).check(
-            |file| self.entries.get(&(false, resolve("", file)?))?.size,
-            |issue| {
-                if issue.code == "index_format" {
-                    out.skip(issue.code, issue.message);
-                } else {
-                    out.add(src.at(issue.at), issue.code, Error, issue.message);
-                }
-            },
-        );
     }
 }

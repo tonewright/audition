@@ -208,22 +208,65 @@ pub enum ReadError<R> {
     Io(std::io::Error),
 }
 impl Files {
-    /// Use the lengths collected by `inspect`, including named source buffers.
-    pub fn ranges<H: Host>(&self, plan: &crate::geometry::Plan, export: &str) -> Vec<Report<H>> {
+    /// Review the original export with this snapshot's file cache. The caller
+    /// provides usable byte lengths and additional vertex slots for its game.
+    pub fn export<H: Host>(
+        &mut self,
+        plan: &crate::geometry::Plan,
+        export: &str,
+        vertex: impl Fn(&str) -> bool,
+        mut stat: impl FnMut(&str) -> Result<Option<u64>, ReadError<H::Refused>>,
+    ) -> Vec<Report<H>> {
+        use crate::geometry::Kind;
         let lines = std::cell::LazyCell::new(|| stave_doc::Lines::of(export));
+        let located = |at: stave_doc::Span, found| Report {
+            line: lines.at(at.from as usize) as usize + 1,
+            found,
+        };
         let mut out = Vec::new();
-        plan.check(
-            |path| self.0.get(path).copied().flatten(),
-            |issue| {
-                out.push(Report {
-                    line: lines.at(issue.at.from as usize) as usize + 1,
-                    found: Found::Export {
-                        code: issue.code,
-                        what: issue.message,
-                    },
-                })
+        let mut diagnostics = Vec::new();
+        plan.review(
+            |path, at| {
+                if let Some(problem) = self.inspect::<H>(path, None, || stat(path)) {
+                    let found = match problem {
+                        Found::Missing { path } => Found::Export {
+                            code: "FILE001",
+                            what: format!("Missing file {path:?}."),
+                        },
+                        Found::Empty { path } => Found::Export {
+                            code: "FILE002",
+                            what: format!("File {path:?} is empty."),
+                        },
+                        Found::Refused { .. } => Found::Export {
+                            code: "PATH001",
+                            what: problem.to_string(),
+                        },
+                        Found::Unresolved { what } => Found::UncheckedExport {
+                            check: "file",
+                            what,
+                        },
+                        _ => unreachable!("a file probe without a layout"),
+                    };
+                    out.push(located(at, found));
+                }
+                self.0.get(path).copied().flatten()
             },
+            vertex,
+            |issue| diagnostics.push(issue),
         );
+        out.extend(diagnostics.into_iter().map(|issue| {
+            let found = match issue.kind {
+                Kind::Unchecked => Found::UncheckedExport {
+                    check: issue.code,
+                    what: issue.message,
+                },
+                Kind::Error | Kind::WrongSize { .. } | Kind::Warning => Found::Export {
+                    code: issue.code,
+                    what: issue.message,
+                },
+            };
+            located(issue.at, found)
+        }));
         out
     }
 

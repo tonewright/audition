@@ -1,6 +1,10 @@
 use super::MAIN;
+#[path = "preflight/inputs.rs"]
+mod inputs;
 #[path = "preflight/ranges.rs"]
 mod ranges;
+#[path = "preflight/streams.rs"]
+mod streams;
 use audition::native::runtime::{Matches, Textures};
 use audition::{Checker, DESCRIPTION, EXPORT, Evidence, Files, Report, Target};
 use std::io;
@@ -125,7 +129,13 @@ case!(
 case!(dispatch_row_limit, PASS, "params.x256=1", "PARAM001", 10);
 case!(material_last_row, MATERIAL, "params.x255=1", "", 0);
 case!(dispatch_last_row, PASS, "params.x255=1", "", 0);
-case!(layer_no_range, LAYER, "", "ON001", 7, "", "id='sample'");
+#[test]
+fn layer_no_range() {
+    let mut files = snapshot(LAYER);
+    files.1 = MAIN.replace(",at=[0,3]", "");
+    let r = Checker::new().check_files(&files).unwrap();
+    assert_eq!(findings(&r), [("RANGE001", 9), ("ON001", 7)]);
+}
 #[test]
 fn short_and_long_runs_explain_both_the_invalid_export_and_the_unresolved_layer() {
     for values in ["0", "0,3,6"] {

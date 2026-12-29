@@ -6,7 +6,7 @@ fn cached_plan_reads_fresh_lengths_and_never_uses_an_absent_override() {
     let check = |bytes| {
         let mut found = Vec::new();
         plan.check(
-            |path| if path == "Ink.dds" { bytes } else { Some(12) },
+            |path| if path == "Ink.dds" { bytes } else { Some(36) },
             |issue| found.push(issue.code),
         );
         found
@@ -20,8 +20,10 @@ fn cached_plan_reads_fresh_lengths_and_never_uses_an_absent_override() {
 fn unknown_width_is_reported_once_and_partial_exports_are_explicit() {
     let check = |export: &str| {
         let mut found = Vec::new();
-        audition::native::geometry::Plan::read(export)
-            .check(|_| Some(12), |issue| found.push(issue.code));
+        audition::native::geometry::Plan::read(export).check(
+            |name| Some(if name == "Position.buf" { 36 } else { 12 }),
+            |issue| found.push(issue.code),
+        );
         found
     };
     assert_eq!(

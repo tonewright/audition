@@ -3,7 +3,7 @@ use std::{cell::RefCell, collections::BTreeMap, io};
 
 const BASE: &str = "format=98\nid='demo'\n";
 const MAIN: &str = "export=35\n[mesh.main]\n";
-const PART: &str = "[mesh.main.component.4]\nruns=[{piece='Cape',at=[0,3]},{at=[3,3]}]\n";
+const PART: &str = "[mesh.main.buffers]\nindex={file='draw.buf',stride=12,format='R32_UINT'}\n[mesh.main.component.4]\nruns=[{piece='Cape',at=[0,3]},{at=[3,3]}]\n";
 const STREAMS: &str = "[mesh.main.buffers]\nposition={file='p.buf',stride=12}\nindex={file='i.buf',stride=0,format='DXGI_FORMAT_R16_UINT'}\n";
 const DIGEST: &str = "model_digest='1234567890abcdef1234567890abcdef'\n";
 struct View<'a> {
@@ -39,6 +39,7 @@ impl Files for View<'_> {
         match path {
             "p.buf" | "A/Body/p.buf" => Ok(48),
             "i.buf" => Ok(6),
+            "draw.buf" => Ok(24),
             "empty.glb" => Ok(0),
             "denied.dds" => Err(io::ErrorKind::PermissionDenied.into()),
             _ => Err(io::ErrorKind::NotFound.into()),
@@ -152,8 +153,11 @@ fn one_lookup_per_resolved_file_retains_every_reference() {
         "{BASE}folders=['A','A/Body']\n[mesh.main]\n[part.coat]\nreplaces=4\ndiffuse='lost.dds'\n[option.color]\nchoices=[0,1]\n1.wear.coat={{normalmap='lost.dds'}}\n[[rule]]\nwhen='color is 1'\nwear.'coat/Cape'={{diffuse='./lost.dds'}}\n"
     );
     let export = format!(
-        "{MAIN}vertices=4\n{}{PART}[mesh.other]\nvertices=7\n",
-        STREAMS.replace("p.buf", "A/Body/p.buf")
+        "{MAIN}vertices=4\n{}[mesh.other]\nvertices=7\n",
+        PART.replace(
+            "[mesh.main.buffers]",
+            "[mesh.main.buffers]\nposition={file='A/Body/p.buf',stride=12}"
+        )
     );
     let v = View::new(&body, &export);
     let r = v.check();
@@ -190,7 +194,9 @@ fn repeated_pass_reads_and_auxiliary_exports_are_checked() {
 #[test]
 fn library_is_opt_in_and_cannot_authorize_escape_or_model_traversal() {
     let d = format!("{BASE}[part.4]\ndiffuse='../common.dds'\nnormalmap='../missing.dds'\n");
-    let e = format!("{MAIN}{PART}[[mesh.main.pass]]\nreads={{t0={{file='../../common.buf'}}}}");
+    let e = format!(
+        "{MAIN}[mesh.main.component.4]\n[[mesh.main.pass]]\nreads={{t0={{file='../../common.buf'}}}}"
+    );
     let mut v = View::new(&d, &e);
     assert_eq!(count(&v.check(), "PATH001"), 3);
     v.shared = true;

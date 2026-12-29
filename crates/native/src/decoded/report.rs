@@ -25,6 +25,11 @@ pub enum Found<H: Host> {
         code: &'static str,
         what: String,
     },
+    /// Bounds or file evidence is unavailable at an export declaration.
+    UncheckedExport {
+        check: &'static str,
+        what: String,
+    },
     Version {
         stated: H::Version,
     },
@@ -148,6 +153,7 @@ impl<H: Host> std::fmt::Display for Found<H> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Export { code, what } => write!(f, "{code}: {what}"),
+            Self::UncheckedExport { what, .. } => write!(f, "Unchecked: {what}"),
             Self::Version { stated } => write!(f, "{}", H::version(*stated)),
             Self::Record { why, .. } | Self::Unreadable { why } => write!(f, "{why}"),
             Self::Fault(Fault::UnknownHeader { name, .. }) => {

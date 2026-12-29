@@ -279,8 +279,7 @@ fn unusable_ids_keep_their_own_location_and_never_hide_schema_errors() {
     }
 }
 
-const CAPE: &str =
-    "export=35\n[mesh.main]\n[mesh.main.component.4]\nruns=[{piece='Cape',at=[0,3]}]\n";
+const CAPE: &str = "export=35\n[mesh.main]\n[mesh.main.buffers]\nindex={file='main.buf',format='R32_UINT',stride=12}\n[mesh.main.component.4]\nruns=[{piece='Cape',at=[0,3]}]\n";
 
 #[test]
 fn explicit_mesh_typos_are_independent_of_component_evidence() {
@@ -438,10 +437,16 @@ fn invalid_card_metadata_is_checked_without_loading_pictures() {
 fn exported_layer_and_reader_material_roots_are_live() {
     let text = format!("{SIMPLE}[material.Glow]\nover='own'\n");
     for extra in [
-        "layers=[{material='Glow'}]",
+        "layers=[{layer='Trim',at=[0,3],material='Glow'}]",
         "[[mesh.main.resource]]\nreaders=[{material='Glow'}]",
     ] {
-        let r = check(&text, Some(&format!("{CAPE}{extra}\n")));
+        let body = if extra.starts_with("layers") {
+            format!("{text}[material.Base]\nover='game'\n[layer.Trim]\nmaterial='Base'\non='4'\n")
+        } else {
+            text.clone()
+        };
+        let mesh = CAPE.replace("[mesh.main]", "[mesh.main]\nvertices=3");
+        let r = check(&body, Some(&format!("{mesh}{extra}\n")));
         assert!(r.findings().is_empty(), "{r:?}");
     }
 }
