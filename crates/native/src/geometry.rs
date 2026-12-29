@@ -2,7 +2,7 @@
 use crate::export::Problem;
 use stave_doc::Span;
 use stave_doc::{Document, Id, Shape, Tree, Value};
-use stave_records::Mesh;
+use stave_records::{DrawKind, Field, Mesh, streams};
 
 /// Read a run or layer from a host's raw export row.
 pub fn range(value: Value<'_>) -> Option<[u32; 2]> {
@@ -162,18 +162,16 @@ impl Plan {
         vertices: Option<u32>,
         mut binding: Binding,
     ) -> Binding {
-        for (key, stream) in tree.entries(table) {
+        for stream in streams(tree, table) {
+            let key = stream.key;
             let index = key == "index";
             if index {
                 // Inheritance applies only when the override is absent.
                 binding = Binding::Invalid;
             }
-            let Some((id, file)) = tree
-                .get(stream, "file")
-                .and_then(|id| tree.string(id).map(|name| (id, name)))
-            else {
+            let Field::Value(id, file) = stream.file else {
                 self.problem(
-                    tree.key_span(stream),
+                    tree.key_span(stream.table),
                     "BUFFER001",
                     format!("Expected a file name for stream {key:?}."),
                 );
@@ -189,20 +187,18 @@ impl Plan {
                 );
                 continue;
             }
-            let format = tree.get(stream, "format");
-            let width = format
+            let format = stream.format.id();
+            let width = stream
+                .format
+                .value()
                 .filter(|_| index)
-                .and_then(|id| tree.string(id))
                 .and_then(|f| crate::index_width(&f));
-            let stride = tree
-                .get(stream, "stride")
-                .and_then(|id| tree.integer(id))
-                .and_then(|n| u32::try_from(n).ok());
+            let stride = stream.stride.value();
             // Typed indices use the format's width. Their declared stride may be zero.
             let stride = stride.map(|n| width.unwrap_or(n)).filter(|&n| n > 0);
             if stride.is_none() {
                 self.problem(
-                    tree.key_span(stream),
+                    tree.key_span(stream.table),
                     "BUFFER002",
                     format!("Expected a positive stride for stream {key:?}."),
                 );
@@ -234,43 +230,49 @@ impl Plan {
             .map(|&id| (tree.key(id), self.streams(tree, id, None, default)))
             .collect();
         for component in &mesh.components {
+            // Stave already decoded these ranges when it read the component.
             for run in &component.runs {
                 self.draw(tree, run.table, run.range, "run", default, &sources);
             }
-            let layers = match crate::layer::rows(tree, component.table) {
-                Ok(Some(layers)) => layers,
-                Ok(None) => continue,
-                Err(issue) => {
-                    self.faults.push(issue);
+            let layers = match component.draws(tree, DrawKind::Layer) {
+                Field::Value(_, layers) => layers,
+                Field::Absent => continue,
+                Field::Malformed(id) => {
+                    self.faults.push(crate::layer::bad_rows(tree, id));
                     continue;
                 }
             };
-            for (row, item) in tree.children(layers).enumerate() {
-                let name = tree.get(item, "layer");
-                let Some((id, label)) = name
-                    .and_then(|id| tree.string(id).map(|s| (id, s)))
-                    .filter(|(_, s)| !s.trim().is_empty())
-                else {
-                    self.problem(
-                        tree.span(name.unwrap_or(item)),
-                        "LAYER002",
-                        "Expected a nonempty layer name in this draw.",
-                    );
-                    continue;
+            for layer in layers {
+                let (id, label) = match &layer.name {
+                    Field::Value(id, name) if !name.trim().is_empty() => (*id, name),
+                    _ => {
+                        self.problem(
+                            tree.span(layer.name.id().unwrap_or(layer.table)),
+                            "LAYER002",
+                            "Expected a nonempty layer name in this draw.",
+                        );
+                        continue;
+                    }
                 };
-                let range = layer_range(tree, item);
-                if locate && range.is_some() {
+                if locate && layer.range.value().is_some() {
                     self.layers.insert(
                         crate::layer::Draw {
                             mesh: tree.key(mesh.table).into(),
                             number: component.number,
-                            row,
-                            name: label.into_owned(),
+                            row: layer.ordinal,
+                            name: label.to_string(),
                         },
                         tree.span(id),
                     );
                 }
-                self.draw(tree, item, range, "layer", default, &sources);
+                self.draw(
+                    tree,
+                    layer.table,
+                    layer.range.value(),
+                    "layer",
+                    default,
+                    &sources,
+                );
             }
         }
     }

@@ -9,7 +9,7 @@ use crate::{
 };
 use stave_doc::{Id, Shape, Tree};
 use stave_intent::Intent;
-use stave_records::Export;
+use stave_records::{DrawKind, Export, Field};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MODEL_DIGEST_HEX_LENGTH: usize = 32;
@@ -254,10 +254,6 @@ impl Catalog {
                     .collect::<BTreeSet<_>>()
             });
             let sources: BTreeSet<_> = m.sources.iter().map(|&id| t.key(id)).collect();
-            let sourced = |item| {
-                t.get(item, "source")
-                    .is_none_or(|id| t.string(id).is_some_and(|s| sources.contains(s.as_ref())))
-            };
             for (slot, part) in m.components.iter().enumerate() {
                 let alias = aliases.remove(&(key.to_owned(), part.number));
                 if !requests.is_empty() {
@@ -270,23 +266,25 @@ impl Catalog {
                         .is_some_and(|ids| ids.contains(&part.number));
                 let eligible = placement && visible;
                 let ordinal = owners.len();
-                if let Ok(Some(layers)) = native::layer::rows(t, part.table) {
-                    for (row, item) in t.children(layers).enumerate() {
-                        let Some(id) = t.get(item, "layer") else {
-                            continue;
-                        };
-                        let Some(layer) = t.string(id) else { continue };
-                        if !native::layer::owns_draw(t, item) {
+                if let Field::Value(_, layers) = part.draws(t, DrawKind::Layer) {
+                    for draw in layers {
+                        if !native::layer::owns_layer(&draw) {
                             continue;
                         }
-                        let source = sourced(item);
+                        let Field::Value(id, layer) = draw.name else {
+                            continue;
+                        };
+                        let source = draw
+                            .source
+                            .value()
+                            .is_none_or(|name| sources.contains(name.as_ref()));
                         inventory
                             .owned
                             .entry(ordinal)
                             .or_default()
                             .entry(layer.to_string())
                             .or_insert(source);
-                        triangles.push((ordinal, layer, id, part.number, key, row));
+                        triangles.push((ordinal, layer, id, part.number, key, draw.ordinal));
                     }
                 }
                 for (i, run) in part.runs.iter().enumerate() {
@@ -305,7 +303,9 @@ impl Catalog {
                     if !(eligible || wearing)
                         || !visible
                         || run.range.is_none()
-                        || !sourced(run.table)
+                        || t.get(run.table, "source").is_some_and(|id| {
+                            t.string(id).is_none_or(|s| !sources.contains(s.as_ref()))
+                        })
                         || !visibility.visible(alias.as_deref(), &name)
                     {
                         continue;
