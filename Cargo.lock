@@ -138,7 +138,7 @@ dependencies = [
 [[package]]
 name = "blake3-digest"
 version = "0.4.0"
-source = "git+https://github.com/tonewright/stave?rev=5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3#5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3"
+source = "git+https://github.com/tonewright/stave?rev=51404fa79aeb26fd552b6be3405be00fc7824a8a#51404fa79aeb26fd552b6be3405be00fc7824a8a"
 dependencies = [
  "blake3",
 ]
@@ -217,7 +217,7 @@ dependencies = [
 [[package]]
 name = "contained"
 version = "0.4.0"
-source = "git+https://github.com/tonewright/stave?rev=5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3#5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3"
+source = "git+https://github.com/tonewright/stave?rev=51404fa79aeb26fd552b6be3405be00fc7824a8a#51404fa79aeb26fd552b6be3405be00fc7824a8a"
 dependencies = [
  "unicode-normalization",
 ]
@@ -261,7 +261,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 [[package]]
 name = "file-version"
 version = "0.4.0"
-source = "git+https://github.com/tonewright/stave?rev=5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3#5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3"
+source = "git+https://github.com/tonewright/stave?rev=51404fa79aeb26fd552b6be3405be00fc7824a8a#51404fa79aeb26fd552b6be3405be00fc7824a8a"
 
 [[package]]
 name = "find-msvc-tools"
@@ -322,7 +322,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 [[package]]
 name = "key-chord"
 version = "0.1.0"
-source = "git+https://github.com/tonewright/lexicon?rev=e68bb672b3be987ebc1716f772505715d948c92c#e68bb672b3be987ebc1716f772505715d948c92c"
+source = "git+https://github.com/tonewright/lexicon?rev=4dab5ae69238ac363e3dd6b2e2ea73b5571ecd6b#4dab5ae69238ac363e3dd6b2e2ea73b5571ecd6b"
 dependencies = [
  "serde",
 ]
@@ -496,7 +496,7 @@ checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 [[package]]
 name = "stave-condition"
 version = "0.4.0"
-source = "git+https://github.com/tonewright/stave?rev=5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3#5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3"
+source = "git+https://github.com/tonewright/stave?rev=51404fa79aeb26fd552b6be3405be00fc7824a8a#51404fa79aeb26fd552b6be3405be00fc7824a8a"
 dependencies = [
  "fx-hash",
  "stave-table",
@@ -506,7 +506,7 @@ dependencies = [
 [[package]]
 name = "stave-controls"
 version = "0.4.0"
-source = "git+https://github.com/tonewright/stave?rev=5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3#5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3"
+source = "git+https://github.com/tonewright/stave?rev=51404fa79aeb26fd552b6be3405be00fc7824a8a#51404fa79aeb26fd552b6be3405be00fc7824a8a"
 dependencies = [
  "fx-hash",
  "key-chord",
@@ -522,7 +522,7 @@ dependencies = [
 [[package]]
 name = "stave-doc"
 version = "0.4.0"
-source = "git+https://github.com/tonewright/stave?rev=5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3#5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3"
+source = "git+https://github.com/tonewright/stave?rev=51404fa79aeb26fd552b6be3405be00fc7824a8a#51404fa79aeb26fd552b6be3405be00fc7824a8a"
 dependencies = [
  "file-version",
  "fx-hash",
@@ -531,7 +531,7 @@ dependencies = [
 [[package]]
 name = "stave-intent"
 version = "0.4.0"
-source = "git+https://github.com/tonewright/stave?rev=5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3#5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3"
+source = "git+https://github.com/tonewright/stave?rev=51404fa79aeb26fd552b6be3405be00fc7824a8a#51404fa79aeb26fd552b6be3405be00fc7824a8a"
 dependencies = [
  "fx-hash",
  "stave-condition",
@@ -543,17 +543,17 @@ dependencies = [
 [[package]]
 name = "stave-locale"
 version = "0.4.0"
-source = "git+https://github.com/tonewright/stave?rev=5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3#5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3"
+source = "git+https://github.com/tonewright/stave?rev=51404fa79aeb26fd552b6be3405be00fc7824a8a#51404fa79aeb26fd552b6be3405be00fc7824a8a"
 
 [[package]]
 name = "stave-piece-names"
 version = "0.4.0"
-source = "git+https://github.com/tonewright/stave?rev=5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3#5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3"
+source = "git+https://github.com/tonewright/stave?rev=51404fa79aeb26fd552b6be3405be00fc7824a8a#51404fa79aeb26fd552b6be3405be00fc7824a8a"
 
 [[package]]
 name = "stave-records"
 version = "0.4.0"
-source = "git+https://github.com/tonewright/stave?rev=5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3#5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3"
+source = "git+https://github.com/tonewright/stave?rev=51404fa79aeb26fd552b6be3405be00fc7824a8a#51404fa79aeb26fd552b6be3405be00fc7824a8a"
 dependencies = [
  "contained",
  "file-version",
@@ -563,7 +563,7 @@ dependencies = [
 [[package]]
 name = "stave-schema"
 version = "0.4.0"
-source = "git+https://github.com/tonewright/stave?rev=5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3#5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3"
+source = "git+https://github.com/tonewright/stave?rev=51404fa79aeb26fd552b6be3405be00fc7824a8a#51404fa79aeb26fd552b6be3405be00fc7824a8a"
 dependencies = [
  "regex",
  "serde_json",
@@ -574,7 +574,7 @@ dependencies = [
 [[package]]
 name = "stave-table"
 version = "0.4.0"
-source = "git+https://github.com/tonewright/stave?rev=5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3#5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3"
+source = "git+https://github.com/tonewright/stave?rev=51404fa79aeb26fd552b6be3405be00fc7824a8a#51404fa79aeb26fd552b6be3405be00fc7824a8a"
 dependencies = [
  "blake3-digest",
  "file-version",
@@ -584,7 +584,7 @@ dependencies = [
 [[package]]
 name = "stave-wording"
 version = "0.4.0"
-source = "git+https://github.com/tonewright/stave?rev=5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3#5e2a2b9a219a92225a5ef312eeac7c49a99d0bb3"
+source = "git+https://github.com/tonewright/stave?rev=51404fa79aeb26fd552b6be3405be00fc7824a8a#51404fa79aeb26fd552b6be3405be00fc7824a8a"
 dependencies = [
  "stave-doc",
  "stave-locale",
@@ -633,7 +633,7 @@ dependencies = [
 [[package]]
 name = "texture-words"
 version = "0.1.0"
-source = "git+https://github.com/tonewright/lexicon?rev=e68bb672b3be987ebc1716f772505715d948c92c#e68bb672b3be987ebc1716f772505715d948c92c"
+source = "git+https://github.com/tonewright/lexicon?rev=4dab5ae69238ac363e3dd6b2e2ea73b5571ecd6b#4dab5ae69238ac363e3dd6b2e2ea73b5571ecd6b"
 
 [[package]]
 name = "tinyvec"
