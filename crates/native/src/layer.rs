@@ -91,23 +91,40 @@ pub fn rows(
     if tree.shape(list) == stave_doc::Shape::Array {
         Ok(Some(list))
     } else {
-        Err(crate::export::Problem {
-            at: tree.span(list),
-            code: "LAYER002",
-            message:
-                "Expected an array of layer draws. Give each draw a layer name and an index range."
-                    .into(),
-        })
+        Err(bad_rows(tree, list))
+    }
+}
+
+pub(crate) fn bad_rows(tree: &stave_doc::Tree<'_>, list: Id) -> crate::export::Problem {
+    crate::export::Problem {
+        at: tree.span(list),
+        code: "LAYER002",
+        message:
+            "Expected an array of layer draws. Give each draw a layer name and an index range."
+                .into(),
     }
 }
 
 /// Only a readable layer row can take ownership of triangles. A named
 /// source may still be unresolved, which is a separate binding diagnostic.
 pub fn owns_draw(tree: &stave_doc::Tree<'_>, item: Id) -> bool {
-    crate::geometry::layer_range(tree, item).is_some()
-        && tree
-            .get(item, "source")
-            .is_none_or(|id| tree.shape(id) == stave_doc::Shape::String)
+    owns(
+        crate::geometry::layer_range(tree, item),
+        tree.get(item, "source")
+            .is_some_and(|id| tree.shape(id) != stave_doc::Shape::String),
+    )
+}
+
+/// Apply the same ownership rule to a decoded layer without reading its fields again.
+pub fn owns_layer(layer: &stave_records::Draw<'_>) -> bool {
+    owns(
+        layer.range.value(),
+        matches!(layer.source, stave_records::Field::Malformed(_)),
+    )
+}
+
+fn owns(range: Option<[u32; 2]>, malformed_source: bool) -> bool {
+    range.is_some() && !malformed_source
 }
 
 /// A row is identified within its component, even if a layer name repeats.
