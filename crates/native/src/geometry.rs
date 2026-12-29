@@ -70,6 +70,21 @@ impl From<Problem> for Diagnostic {
     }
 }
 
+// Normalize simple aliases once, without resolving parent traversals
+// or overriding a host's policy for shared assets.
+fn path(name: std::borrow::Cow<'_, str>) -> String {
+    if !name.ends_with(['/', '\\'])
+        && (name.contains('\\')
+            || name.starts_with("./")
+            || name.contains("/./")
+            || name.contains("//"))
+        && let Ok(local) = contained::plain(&name)
+    {
+        return local;
+    }
+    name.into_owned()
+}
+
 struct Stream {
     path: String,
     file: Span,
@@ -181,7 +196,7 @@ impl Plan {
                 binding = Binding::Bound(self.streams.len());
             }
             self.streams.push(Stream {
-                path: file.into_owned(),
+                path: path(file),
                 file: tree.span(id),
                 key: key.into(),
                 format: tree.span(format.unwrap_or(id)),
@@ -211,7 +226,11 @@ impl Plan {
                 continue;
             };
             if tree.shape(layers) != Shape::Array {
-                self.problem(tree.span(layers),"LAYER002","Expected an array of layer draws. Give each draw a layer name and an index range.");
+                self.problem(
+                    tree.span(layers),
+                    "LAYER002",
+                    "Expected an array of layer draws. Give each draw a layer name and an index range.",
+                );
                 continue;
             }
             for item in tree.children(layers) {
@@ -250,11 +269,16 @@ impl Plan {
     ) {
         let at = tree.span(tree.get(item, "at").unwrap_or(item));
         if range.is_none() {
-            self.problem(at,"RANGE001",format!("Invalid {kind} range. Set `at = [first, count]` using two unsigned 32-bit integers."));
+            self.problem(at, "RANGE001", format!(
+                "Invalid {kind} range. Set `at = [first, count]` using two unsigned 32-bit integers."
+            ));
         }
         let binding = if let Some(id) = tree.get(item, "source") {
             let Some(slot) = tree.string(id).and_then(|name| sources.get(name.as_ref())) else {
-                self.problem(tree.span(id),"SOURCE001",format!("Unknown mesh source {}. Declare it on this mesh or omit `source` to use the mesh buffers.",tree.text(id)));
+                self.problem(tree.span(id), "SOURCE001", format!(
+                    "Unknown mesh source {}. Declare it on this mesh or omit `source` to use the mesh buffers.",
+                    tree.text(id)
+                ));
                 return;
             };
             *slot
@@ -265,9 +289,14 @@ impl Plan {
             return;
         };
         match binding {
-            Binding::Bound(slot)=>self.streams[slot].draws.push((at,range)),
-            Binding::Absent=>self.problem(at,"BUFFER006",format!("This {kind} draws indices but has no index buffer. Declare one on the mesh or its selected source.")),
-            Binding::Invalid=>{} // The declaration already has its own diagnostic.
+            Binding::Bound(slot) => self.streams[slot].draws.push((at, range)),
+            Binding::Absent => self.problem(
+                at,
+                "BUFFER006",
+                format!("This {kind} draws indices but has no index buffer. Declare one on the mesh or its selected source."),
+            ),
+            // The declaration already has its own diagnostic.
+            Binding::Invalid => {}
         }
     }
 
@@ -310,7 +339,7 @@ impl Stream {
         if let Some(stride) = self.stride {
             let layout = self
                 .vertices
-                .filter(|_| self.key == "position" || vertex(&self.key))
+                .filter(|_| self.key == "position" || (self.key != "index" && vertex(&self.key)))
                 .map(|n| (n, stride));
             if let Some(crate::FileProblem::Size { vertices, .. }) =
                 crate::file_problem(Some(bytes), layout)
@@ -327,7 +356,7 @@ impl Stream {
                         "File {path:?} has {bytes} bytes. Expected {expected} for {vertices} vertices at stride {stride}."
                     ),
                 });
-            } else if self.width.is_none() && !bytes.is_multiple_of(u64::from(stride)) {
+            } else if self.key != "index" && !bytes.is_multiple_of(u64::from(stride)) {
                 report(Diagnostic {
                     at: self.file,
                     code: "BUFFER003",
@@ -382,7 +411,15 @@ impl Plan {
     fn inputs(&mut self, t: &Tree<'_>, mesh: &Mesh) {
         let mut input = |id: Id| {
             if let Some(name) = t.string(id) {
-                self.inputs.push((t.span(id), name.into_owned()));
+                if name.is_empty() {
+                    self.problem(
+                        t.span(id),
+                        "PATH001",
+                        "The input file path is empty. Supply a file name.",
+                    );
+                } else {
+                    self.inputs.push((t.span(id), path(name)));
+                }
             } else {
                 self.problem(t.span(id), "BUFFER001", "Expected an input file name.");
             }

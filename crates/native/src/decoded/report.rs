@@ -19,7 +19,21 @@ pub struct Report<H: Host> {
     pub found: Found<H>,
 }
 
+impl<H: Host> Report<H> {
+    /// Coverage gaps are separate from findings and warnings.
+    pub fn unchecked(&self) -> bool {
+        matches!(self.found, Found::UncheckedExport { .. })
+    }
+    pub fn export_warning(&self) -> bool {
+        matches!(self.found, Found::ExportWarning { .. })
+    }
+}
+
 pub enum Found<H: Host> {
+    ExportWarning {
+        code: &'static str,
+        what: String,
+    },
     /// This report's line belongs to the export, not the description.
     Export {
         code: &'static str,
@@ -153,6 +167,7 @@ impl<H: Host> std::fmt::Display for Found<H> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Export { code, what } => write!(f, "{code}: {what}"),
+            Self::ExportWarning { code, what } => write!(f, "Warning {code}: {what}"),
             Self::UncheckedExport { what, .. } => write!(f, "Unchecked: {what}"),
             Self::Version { stated } => write!(f, "{}", H::version(*stated)),
             Self::Record { why, .. } | Self::Unreadable { why } => write!(f, "{why}"),

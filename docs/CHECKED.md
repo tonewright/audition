@@ -71,15 +71,28 @@ identify an undeclared slider or invalid tear geometry.
 ## Draw ranges
 
 Runs and layers use `at = [first, count]` in indices. Both values must fit an
-unsigned 32-bit integer. A malformed run or layer range produces `RANGE001`.
-A zero count draws nothing. Otherwise `first + count` must fit the selected
-index buffer. `RANGE002` shows the requested range and the available count.
+unsigned 32-bit integer. An omitted list is valid. Each listed draw needs a
+range, including the first and last rows of a mixed list. A missing or malformed
+range produces `RANGE001`. A malformed layer list or a missing, blank or
+non-string layer name produces `LAYER002`.
+
+A zero count draws nothing. A nonempty draw without an effective index buffer
+produces `BUFFER006`. Otherwise `first + count` must fit the selected buffer.
+`RANGE002` shows the requested range and the available count.
 An index file with a partial element produces `BUFFER004`.
 
 A named source can override the mesh index buffer. Omitting its index
 declaration inherits the mesh buffer. A missing override file remains a
 missing file. A replacement range describes the game mesh and does not
-limit the mod's draw. An unknown source name produces `SOURCE001`. Unknown index widths leave bounds unchecked.
+limit the mod's draw. An unknown source name produces `SOURCE001`.
+
+A stream needs a file name (`BUFFER001`) and a stride (`BUFFER002`).
+An empty path produces `PATH001`. A typed index stream may declare zero stride.
+Audition uses the width of `R16_UINT` or `R32_UINT` for alignment and bounds.
+When this width is unknown, the draw check is incomplete. A declared triangle
+stride cannot establish the index width. `BUFFER003` warns of possible padding
+in other streams. `BUFFER005` reports a vertex file of the wrong length.
+
 The folder reader uses physical file sizes. A buffer with a container trailer
 requires a host that supplies the usable byte count for accurate bounds.
 

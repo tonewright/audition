@@ -6,7 +6,40 @@ fn export() -> String {
 
 fn verify(body: &str, export: String, expected: &[(&str, usize)]) {
     let text = format!("format=98\nid='sample'\n{body}");
-    let report = Checker::new().check_files(&Snapshot(text, export)).unwrap();
+    let snapshot = Snapshot(text, export);
+    let embedded = audition::native::decoded::Files::default().export::<super::super::Host>(
+        &audition::native::geometry::Plan::read(&snapshot.1),
+        &snapshot.1,
+        |_| false,
+        |file| {
+            snapshot
+                .size(file)
+                .map(Some)
+                .map_err(audition::native::decoded::ReadError::Io)
+        },
+    );
+    let mut actual = embedded
+        .iter()
+        .map(|r| {
+            use audition::native::decoded::Found;
+            let code = match &r.found {
+                Found::Export { code, .. } => *code,
+                Found::UncheckedExport { check, .. } => *check,
+                other => panic!("{other}"),
+            };
+            assert_eq!(r.unchecked(), code == "index_format");
+            (code, r.line)
+        })
+        .collect::<Vec<_>>();
+    actual.sort_unstable();
+    // The full checker also binds layer owners against the description.
+    let geometry: Vec<_> = expected
+        .iter()
+        .copied()
+        .filter(|(code, _)| *code != "LAYER001")
+        .collect();
+    assert_eq!(actual, geometry);
+    let report = Checker::new().check_files(&snapshot).unwrap();
     if expected == [("index_format", 5)] {
         assert_eq!(report.status(), audition::Status::Incomplete);
         assert!(report.findings().is_empty());

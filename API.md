@@ -98,6 +98,14 @@ the mesh before rendering. The folder reader uses file lengths from disk.
 A host that recognizes optional container trailers can supply the length
 of the usable data.
 
+Use `native::decoded::Files::export` with a fresh file cache per snapshot. Supply
+an additional vertex-slot predicate and a file probe. Return `Ok(None)` for
+absence. I/O failures leave checks incomplete. The adapter locates each report
+in the original export. `Report::unchecked()` identifies coverage gaps and
+`Report::export_warning()` identifies nonblocking layout warnings. Count skipped
+checks separately from findings. `Plan::review` also exposes these distinctions
+through `geometry::Kind` for custom readers.
+
 ## Asset access
 
 `Checker::check` confines paths to the mod. A part texture starts in its mesh

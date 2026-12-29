@@ -207,7 +207,43 @@ pub enum ReadError<R> {
     Refused(R),
     Io(std::io::Error),
 }
+enum Probe<R> {
+    Missing,
+    Empty,
+    Refused(R),
+    Io(std::io::Error),
+}
+
+fn file_issue<H: Host>(path: &str, empty: bool) -> Found<H> {
+    let (code, what) = crate::file_diagnostic(path, empty);
+    Found::Export { code, what }
+}
+
 impl Files {
+    // None marks a failure that was already reported by a previous use.
+    fn probe<R>(
+        &mut self,
+        path: &str,
+        stat: impl FnOnce() -> Result<Option<u64>, ReadError<R>>,
+    ) -> Result<Option<u64>, Probe<R>> {
+        if let Some(size) = self.0.get(path) {
+            return Ok(*size);
+        }
+        let result = match stat() {
+            Ok(Some(0)) => Err(Probe::Empty),
+            Ok(None) => Err(Probe::Missing),
+            Ok(size) => Ok(size),
+            Err(ReadError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+                Err(Probe::Missing)
+            }
+            Err(ReadError::Io(e)) => Err(Probe::Io(e)),
+            Err(ReadError::Refused(why)) => Err(Probe::Refused(why)),
+        };
+        self.0
+            .insert(path.into(), result.as_ref().ok().copied().flatten());
+        result
+    }
+
     /// Review the original export with this snapshot's file cache. The caller
     /// provides usable byte lengths and additional vertex slots for its game.
     pub fn export<H: Host>(
@@ -219,54 +255,66 @@ impl Files {
     ) -> Vec<Report<H>> {
         use crate::geometry::Kind;
         let lines = std::cell::LazyCell::new(|| stave_doc::Lines::of(export));
-        let located = |at: stave_doc::Span, found| Report {
-            line: lines.at(at.from as usize) as usize + 1,
-            found,
-        };
+        let line = |at: stave_doc::Span| lines.at(at.from as usize) as usize + 1;
         let mut out = Vec::new();
-        let mut diagnostics = Vec::new();
+        let mut problems = std::collections::BTreeMap::<String, (Found<H>, Vec<usize>)>::new();
         plan.review(
             |path, at| {
-                if let Some(problem) = self.inspect::<H>(path, None, || stat(path)) {
-                    let found = match problem {
-                        Found::Missing { path } => Found::Export {
-                            code: "FILE001",
-                            what: format!("Missing file {path:?}."),
-                        },
-                        Found::Empty { path } => Found::Export {
-                            code: "FILE002",
-                            what: format!("File {path:?} is empty."),
-                        },
-                        Found::Refused { .. } => Found::Export {
-                            code: "PATH001",
-                            what: problem.to_string(),
-                        },
-                        Found::Unresolved { what } => Found::UncheckedExport {
-                            check: "file",
-                            what,
-                        },
-                        _ => unreachable!("a file probe without a layout"),
-                    };
-                    out.push(located(at, found));
-                }
-                self.0.get(path).copied().flatten()
+                let found = match self.probe(path, || stat(path)) {
+                    Ok(Some(bytes)) => return Some(bytes),
+                    Ok(None) => {
+                        if let Some((_, sites)) = problems.get_mut(path) {
+                            sites.push(line(at));
+                        }
+                        return None;
+                    }
+                    Err(Probe::Missing) => file_issue(path, false),
+                    Err(Probe::Empty) => file_issue(path, true),
+                    Err(Probe::Refused(why)) => Found::Export {
+                        code: "PATH001",
+                        what: format!("{path} is not read: {why}"),
+                    },
+                    Err(Probe::Io(e)) => Found::UncheckedExport {
+                        check: "file",
+                        what: format!("Cannot inspect {path:?} ({e})."),
+                    },
+                };
+                problems.insert(path.to_owned(), (found, vec![line(at)]));
+                None
             },
             vertex,
-            |issue| diagnostics.push(issue),
+            |issue| {
+                let code = issue.code;
+                let what = issue.message;
+                let found = match issue.kind {
+                    Kind::Unchecked => Found::UncheckedExport { check: code, what },
+                    Kind::Warning => Found::ExportWarning { code, what },
+                    Kind::Error | Kind::WrongSize { .. } => Found::Export { code, what },
+                };
+                out.push(Report {
+                    line: line(issue.at),
+                    found,
+                });
+            },
         );
-        out.extend(diagnostics.into_iter().map(|issue| {
-            let found = match issue.kind {
-                Kind::Unchecked => Found::UncheckedExport {
-                    check: issue.code,
-                    what: issue.message,
-                },
-                Kind::Error | Kind::WrongSize { .. } | Kind::Warning => Found::Export {
-                    code: issue.code,
-                    what: issue.message,
-                },
-            };
-            located(issue.at, found)
-        }));
+        for (mut found, mut sites) in problems.into_values() {
+            sites.sort_unstable();
+            sites.dedup();
+            if sites.len() > 1
+                && let Found::Export { what, .. } | Found::UncheckedExport { what, .. } = &mut found
+            {
+                let related = sites[1..]
+                    .iter()
+                    .map(usize::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                what.push_str(&format!(" Also referenced on {related}."));
+            }
+            out.push(Report {
+                line: sites[0],
+                found,
+            });
+        }
         out
     }
 
@@ -277,30 +325,21 @@ impl Files {
         stat: impl FnOnce() -> Result<Option<u64>, ReadError<H::Refused>>,
     ) -> Option<Found<H>> {
         use crate::FileProblem;
-        let size = match self.0.get(path) {
-            Some(Some(n)) => Some(*n),
-            Some(None) => return None,
-            None => {
-                let read = stat();
-                self.0.insert(
-                    path.into(),
-                    read.as_ref().ok().copied().flatten().filter(|n| *n != 0),
-                );
-                match read {
-                    Ok(size) => size,
-                    Err(ReadError::Refused(why)) => {
-                        return Some(Found::Refused {
-                            path: path.into(),
-                            why,
-                        });
-                    }
-                    Err(ReadError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => None,
-                    Err(ReadError::Io(e)) => {
-                        return Some(Found::Unresolved {
-                            what: format!("{path} cannot be checked: {e}"),
-                        });
-                    }
-                }
+        let size = match self.probe(path, stat) {
+            Ok(Some(bytes)) => Some(bytes),
+            Ok(None) => return None,
+            Err(Probe::Missing) => None,
+            Err(Probe::Empty) => Some(0),
+            Err(Probe::Refused(why)) => {
+                return Some(Found::Refused {
+                    path: path.into(),
+                    why,
+                });
+            }
+            Err(Probe::Io(e)) => {
+                return Some(Found::Unresolved {
+                    what: format!("{path} cannot be checked: {e}"),
+                });
             }
         };
         Some(match crate::file_problem(size, layout)? {

@@ -104,6 +104,15 @@ pub enum FileProblem {
     },
 }
 
+/// Author-facing diagnostic for a missing or empty file.
+pub fn file_diagnostic(path: &str, empty: bool) -> (&'static str, String) {
+    if empty {
+        ("FILE002", format!("File {path:?} is empty."))
+    } else {
+        ("FILE001", format!("Missing file {path:?}."))
+    }
+}
+
 /// Distinguish zero bytes from absence. A vertex count applies only to
 /// vertex streams whose complete layout the caller knows.
 pub fn file_problem(size: Option<u64>, vertices: Option<(u32, u32)>) -> Option<FileProblem> {

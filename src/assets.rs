@@ -124,11 +124,7 @@ impl<'a> Assets<'a> {
             e.sites.sort_unstable();
             e.sites.dedup();
             let mut sites = e.sites.into_iter();
-            let (code, why) = if e.size == Some(0) {
-                ("FILE002", format!("File {path:?} is empty."))
-            } else {
-                ("FILE001", format!("Missing file {path:?}."))
-            };
+            let (code, why) = native::file_diagnostic(&path, e.size == Some(0));
             let finding = out.add(sites.next().unwrap(), code, Error, why);
             finding.path = Some(path);
             finding.library_relative = shared;
