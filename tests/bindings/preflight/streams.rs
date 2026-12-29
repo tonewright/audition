@@ -186,6 +186,16 @@ fn same_line_repeats_keep_distinct_draws() {
 }
 
 #[test]
+fn a_table_cannot_supply_a_layer_draw() {
+    verify(
+        "",
+        export() + "layers={row={layer='Trim',at=[0,3]}}\n",
+        &[("LAYER002", 10)],
+        &[],
+    );
+}
+
+#[test]
 fn malformed_sources_cannot_own_draws() {
     verify(
         "",

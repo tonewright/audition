@@ -270,7 +270,7 @@ impl Catalog {
                         .is_some_and(|ids| ids.contains(&part.number));
                 let eligible = placement && visible;
                 let ordinal = owners.len();
-                if let Some(layers) = t.get(part.table, "layers") {
+                if let Ok(Some(layers)) = native::layer::rows(t, part.table) {
                     for (row, item) in t.children(layers).enumerate() {
                         let Some(id) = t.get(item, "layer") else {
                             continue;

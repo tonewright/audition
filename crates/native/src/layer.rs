@@ -79,6 +79,28 @@ pub fn surface(
     }
 }
 
+/// An absent list supplies no draws. An invalid container has a location
+/// for diagnostics, but none of its children are layer draws.
+pub fn rows(
+    tree: &stave_doc::Tree<'_>,
+    component: Id,
+) -> Result<Option<Id>, crate::export::Problem> {
+    let Some(list) = tree.get(component, "layers") else {
+        return Ok(None);
+    };
+    if tree.shape(list) == stave_doc::Shape::Array {
+        Ok(Some(list))
+    } else {
+        Err(crate::export::Problem {
+            at: tree.span(list),
+            code: "LAYER002",
+            message:
+                "Expected an array of layer draws. Give each draw a layer name and an index range."
+                    .into(),
+        })
+    }
+}
+
 /// Only a readable layer row can take ownership of triangles. A named
 /// source may still be unresolved, which is a separate binding diagnostic.
 pub fn owns_draw(tree: &stave_doc::Tree<'_>, item: Id) -> bool {

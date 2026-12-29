@@ -237,17 +237,14 @@ impl Plan {
             for run in &component.runs {
                 self.draw(tree, run.table, run.range, "run", default, &sources);
             }
-            let Some(layers) = tree.get(component.table, "layers") else {
-                continue;
+            let layers = match crate::layer::rows(tree, component.table) {
+                Ok(Some(layers)) => layers,
+                Ok(None) => continue,
+                Err(issue) => {
+                    self.faults.push(issue);
+                    continue;
+                }
             };
-            if tree.shape(layers) != Shape::Array {
-                self.problem(
-                    tree.span(layers),
-                    "LAYER002",
-                    "Expected an array of layer draws. Give each draw a layer name and an index range.",
-                );
-                continue;
-            }
             for (row, item) in tree.children(layers).enumerate() {
                 let name = tree.get(item, "layer");
                 let Some((id, label)) = name
