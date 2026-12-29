@@ -96,9 +96,17 @@ See the [Rust API](API.md) to add a target, check unsaved edits or supply host f
 
 ## Formats
 
-Audition reads `overtone.mod.toml` format **98** and `.overtone/export.toml`
-version **35**. It checks declarations and file metadata. A pass covers the
-[documented rules](docs/CHECKED.md). It cannot predict how a mod will look in game.
+Audition uses [Stave](https://github.com/tonewright/stave) to read hand-written
+and generated mods. It checks references between files, asset metadata and
+compatibility with the target you supply.
+
+| File | Supported header |
+| --- | --- |
+| `overtone.mod.toml` | `format = 98` |
+| `.overtone/export.toml` | `export = 35` |
+
+See [validation coverage](docs/CHECKED.md) for the rules and the evidence each
+one needs. A passing check cannot predict how a mod will look in game.
 
 ## Performance
 

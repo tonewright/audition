@@ -58,6 +58,10 @@ def main():
         if packages[current] == "key-chord":
             rejected.append("audition-native must remain independent of host keyboard features")
         waiting.extend(edges[current])
+    stave_sources = {p["source"] for p in data["packages"] if p["name"] in GIT["stave"]}
+    if len(stave_sources) != 1:
+        sources = ", ".join(sorted(map(str, stave_sources))) or "none"
+        sys.exit(f"Pin all Stave crates to one revision. Found {sources}")
     for package in data["packages"]:
         name, source = package["name"], package["source"]
         enabled = features[package["id"]]

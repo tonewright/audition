@@ -11,6 +11,18 @@ starts from a folder. Each rule has one implementation.
 | [audition-cli](../cli/src/main.rs) | Command line | Select inputs, render a report and set exit status |
 | Host | Game data and runtime state | Supply game lookups, compiler results, layouts, capacity and resolved output functions |
 
+## Format compatibility
+
+Audition takes the description version from `stave_schema::FORMAT` and reads
+exports with `stave_records::File::read` and `Kind::Export`. Stave defines which
+headers its readers accept. Audition checks what the records mean together and
+reports checks that lack evidence. Hosts handle migrations before validation.
+
+The [format tests](../tests/native/formats.rs) compare the
+[documented headers](../README.md#formats) with the pinned Stave revision and
+exercise the checker at the version boundaries. The [report schema](../API.md#report-schema-1)
+is versioned independently of the files it describes.
+
 ## Adding a check
 
 Start with the evidence the rule needs. If a host can already supply it, expose

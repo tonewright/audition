@@ -1,3 +1,6 @@
+#[path = "native/formats.rs"]
+mod formats;
+
 use audition::{
     Checker, DESCRIPTION, EXPORT, Files, Report, Severity, Status, Target, fingerprint,
 };
@@ -149,33 +152,6 @@ fn missing_id_warns_even_when_export_is_absent() {
     assert_eq!(codes(&r), ["ID001"]);
     assert_eq!(r.findings()[0].severity, Severity::Warning);
     assert_eq!(r.status(), Status::Incomplete);
-}
-
-#[test]
-fn syntax_and_format_fail_before_touching_assets() {
-    for (text, code) in [
-        ("format=98\nformat=98", "DESC001"),
-        ("format=99", "FORMAT001"),
-        ("", "FORMAT001"),
-    ] {
-        let r = check(&format!("{text}\n[mesh.main]\nmodel='never.glb'"), None);
-        assert!(codes(&r).contains(&code));
-        assert_eq!(r.status(), Status::Failed);
-    }
-}
-
-#[test]
-fn rejected_export_is_not_used_for_cross_checks() {
-    for e in [
-        "export=36\n",
-        "export=35\nexport=35\n",
-        "export=35\n[mesh.main.component.abc]\n",
-    ] {
-        let r = check(MOD, Some(e));
-        assert_eq!(r.status(), Status::Failed);
-        assert!(codes(&r).iter().any(|s| s.starts_with("EXPORT")));
-        assert!(r.fingerprint().is_none());
-    }
 }
 
 #[test]

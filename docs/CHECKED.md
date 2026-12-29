@@ -1,8 +1,9 @@
 # Checking a native mod
 
-Audition reads `overtone.mod.toml` format 98 and `.overtone/export.toml` version 35.
-Both are UTF-8 files with a limit of 16 MiB each. A host that migrates older
-descriptions can pass the resulting snapshot through `Checker::check_files`.
+See [supported formats](../README.md#formats) for the description and export
+headers. Both files use UTF-8 and have a limit of 16 MiB each. A host that
+migrates older descriptions can pass the resulting snapshot through
+`Checker::check_files`.
 
 ## Coverage
 

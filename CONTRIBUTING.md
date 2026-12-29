@@ -9,6 +9,21 @@ Include the mod format, command, expected result and the smallest synthetic inpu
 that shows the difference. For an incorrect finding, include its code and location.
 Remove personal paths, third-party assets and local configuration.
 
+## Updating Stave
+
+Audition and [Stave](https://github.com/tonewright/stave) release independently.
+When a change affects a file Audition reads, update the reader first.
+
+1. Choose a Stave commit that includes the change. Pin all Stave crates to that
+   revision in [Cargo.toml](Cargo.toml) and [the native manifest](crates/native/Cargo.toml).
+   Refresh `Cargo.lock` and review the dependency changes. The dependency
+   check rejects a build that resolves Stave crates from different revisions.
+2. Review the [format contract](docs/BOUNDARIES.md#format-compatibility). Update
+   affected checks, examples and the [supported headers](README.md#formats)
+   together. Cover new behavior in the folder and decoded paths where applicable.
+3. Run `cargo test --locked --test native formats::` and the full checks below.
+   A host that also uses Stave should pin the same revision when adopting Audition.
+
 ## Checks
 
 From the repository root, run the dependency check first.
