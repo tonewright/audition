@@ -17,8 +17,9 @@ Audition takes the description version from `stave_schema::FORMAT` and reads
 exports with `stave_records::File::read` and `Kind::Export`. Stave defines which
 headers its readers accept. Its stream and draw views retain the source nodes of
 malformed fields and the original draw order. Audition uses those fields for
-source inheritance, layer ownership and capacity checks. Runs reuse the ranges
-already decoded in each component. Audition reports checks that lack evidence.
+source inheritance, layer ownership and capacity checks. The catalog reads `Component::projected_runs`.
+Geometry uses `Run::range_field` to retain the original location without decoding
+piece or material names. Both reuse the decoded ranges. Audition reports checks that lack evidence.
 Hosts handle migrations before validation.
 
 The [format tests](../tests/native/formats.rs) compare the

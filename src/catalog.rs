@@ -287,8 +287,9 @@ impl Catalog {
                         triangles.push((ordinal, layer, id, part.number, key, draw.ordinal));
                     }
                 }
-                for (i, run) in part.runs.iter().enumerate() {
-                    let name = run.piece.and_then(|id| t.string(id)).unwrap_or_else(|| {
+                for run in part.projected_runs(t).value().into_iter().flatten() {
+                    let name = run.name.value().unwrap_or_else(|| {
+                        let i = run.ordinal;
                         if i == 0 {
                             format!("Part {}", part.number).into()
                         } else {
@@ -302,16 +303,18 @@ impl Catalog {
                         .insert(key.into());
                     if !(eligible || wearing)
                         || !visible
-                        || run.range.is_none()
-                        || t.get(run.table, "source").is_some_and(|id| {
-                            t.string(id).is_none_or(|s| !sources.contains(s.as_ref()))
-                        })
+                        || run.range.value().is_none()
+                        || match run.source {
+                            Field::Absent => false,
+                            Field::Malformed(_) => true,
+                            Field::Value(_, source) => !sources.contains(source.as_ref()),
+                        }
                         || !visibility.visible(alias.as_deref(), &name)
                     {
                         continue;
                     }
                     if let Some(overrides) = &overrides {
-                        let exported = run.material.and_then(|id| t.string(id));
+                        let exported = run.material.value();
                         let defined = |n: &str| {
                             materials::BUILT_IN.contains(&n)
                                 || materials.contains_key(n)
