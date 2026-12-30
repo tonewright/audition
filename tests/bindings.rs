@@ -1,9 +1,13 @@
 //! Author-facing declarations checked with synthetic metadata.
+#[macro_use]
+mod headers;
+
 use audition::{Checker, DESCRIPTION, EXPORT, Files, Status};
 use std::io;
 
-const MAIN: &str = r#"export=36
-[mesh.main]
+const HEAD: &str = described!("");
+const MAIN: &str = exported!(
+    r#"[mesh.main]
 vertices=3
 [mesh.main.buffers]
 index={file="Index.buf",format="DXGI_FORMAT_R32_UINT",stride=12}
@@ -11,7 +15,8 @@ position={file="Position.buf",stride=12}
 [mesh.main.component.4]
 replaces={first=0,count=3}
 runs=[{piece="Cape",at=[0,3]}]
-"#;
+"#
+);
 const EXTRA: &str = r#"[mesh.main.component.5]
 replaces={first=3,count=3}
 runs=[{piece="Skirt",at=[3,3]}]
@@ -21,7 +26,7 @@ struct Fixture<'a>(&'a str, &'a str);
 impl Files for Fixture<'_> {
     fn text(&self, key: &str) -> io::Result<String> {
         Ok(match key {
-            DESCRIPTION => format!("format=98\nid='sample'\n{}", self.0),
+            DESCRIPTION => format!("{HEAD}id='sample'\n{}", self.0),
             EXPORT => format!("{MAIN}{}", self.1),
             _ => panic!("unexpected text lookup"),
         })

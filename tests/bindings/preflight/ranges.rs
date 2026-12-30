@@ -28,7 +28,7 @@ fn raw_range_requires_one_pair() {
 
 #[test]
 fn invalid_run_fields_point_to_their_own_values() {
-    let source = "export=36\n[mesh.coat.component.0]\nruns=[{at=[0,0]},{at=[1,-2],source=false}]";
+    let source = exported!("[mesh.coat.component.0]\nruns=[{at=[0,0]},{at=[1,-2],source=false}]");
     let mut found = Vec::new();
     audition::native::geometry::Plan::read(source).check(
         |_| None,
@@ -51,8 +51,8 @@ fn unknown_width_is_reported_once_and_partial_exports_are_explicit() {
         check(&layer("0,3").replace("R32_UINT", "UNSUPPORTED")),
         ["index_format"]
     );
-    assert_eq!(check("export=36\n???\n"), ["EXPORT001"]);
-    assert_eq!(check("export=36\n[unknown]\n"), ["EXPORT002"]);
+    assert_eq!(check(exported!("???\n")), ["EXPORT001"]);
+    assert_eq!(check(exported!("[unknown]\n")), ["EXPORT002"]);
 }
 
 #[test]
@@ -88,10 +88,7 @@ fn export() -> String {
 
 fn verify(body: &str, export: String, code: &str, line: usize) {
     let report = Checker::new()
-        .check_files(&Snapshot(
-            format!("format=98\nid='sample'\n{body}\n"),
-            export,
-        ))
+        .check_files(&Snapshot(format!("{HEAD}id='sample'\n{body}\n"), export))
         .unwrap();
     assert!(report.skipped().is_empty(), "{report:?}");
     if code.is_empty() {

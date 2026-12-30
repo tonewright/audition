@@ -1,5 +1,7 @@
 //! Run with cargo run --release --locked --example cached.
 use audition::{Checker, DESCRIPTION, EXPORT, Files};
+use stave_records::Kind;
+use stave_schema::FORMAT;
 use std::{hint::black_box, io, time::Instant};
 
 struct Snapshot;
@@ -7,9 +9,11 @@ struct Snapshot;
 impl Files for Snapshot {
     fn text(&self, key: &str) -> io::Result<String> {
         match key {
-            DESCRIPTION => Ok("format=98\nid='sample'\n[piece.Cape]\nmaterial='Linen'\n[material.Linen]\nover='game'\n".into()),
-            EXPORT => Ok(r#"export=36
-[mesh.main]
+            DESCRIPTION => Ok(format!(
+                "format={FORMAT}\nid='sample'\n[piece.Cape]\nmaterial='Linen'\n[material.Linen]\nover='game'\n"
+            )),
+            EXPORT => Ok(Kind::Export.header()
+                + r#"[mesh.main]
 vertices=3
 [mesh.main.buffers]
 index={file="Index.buf",format="R32_UINT",stride=4}
@@ -17,8 +21,8 @@ position={file="Position.buf",stride=12}
 [mesh.main.component.4]
 replaces={first=0,count=3}
 runs=[{piece="Cape",at=[0,3]}]
-"#.into()),
-            _=>Err(io::ErrorKind::NotFound.into())
+"#),
+            _ => Err(io::ErrorKind::NotFound.into()),
         }
     }
     fn size(&self, path: &str) -> io::Result<u64> {

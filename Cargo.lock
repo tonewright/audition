@@ -93,6 +93,8 @@ dependencies = [
  "audition",
  "clap",
  "serde_json",
+ "stave-records",
+ "stave-schema",
  "tempfile",
 ]
 

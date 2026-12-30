@@ -6,7 +6,7 @@ fn export() -> String {
 }
 
 fn verify(body: &str, export: String, expected: &[(&str, usize)], orphans: &[Orphan]) {
-    let text = format!("format=98\nid='sample'\n{body}");
+    let text = format!("{HEAD}id='sample'\n{body}");
     let snapshot = Snapshot(text, export);
     let plan = audition::native::geometry::Plan::read(&snapshot.1);
     let embedded = audition::native::decoded::Files::default().export::<super::super::Host>(
@@ -259,7 +259,7 @@ fn only_the_original_mesh_part_name_and_row_can_supply_the_site() {
     let reports =
         decoded::unclaimed_layers::<super::super::Host>(&plan, &text, std::iter::once(&orphan));
     let folder = Checker::new()
-        .check_files(&Snapshot("format=98\nid='sample'\n".into(), text))
+        .check_files(&Snapshot(described!("id='sample'\n").into(), text))
         .unwrap();
     let [finding] = folder.findings() else {
         panic!("{folder:?}")

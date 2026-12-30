@@ -21,6 +21,9 @@ When a change affects a file Audition reads, update the reader first.
 2. Review the [format contract](docs/BOUNDARIES.md#format-compatibility). Update
    affected checks, examples and the [supported headers](README.md#formats)
    together. Cover new behavior in the folder and decoded paths where applicable.
+   Tests take their headers from Stave ([headers](tests/headers/mod.rs)). After a
+   new version, run the format tests once with `AUDITION_BLESS=1` to rewrite the
+   example mod's headers and its fingerprint.
 3. Run `cargo test --locked --test native formats::` and the full checks below.
    A host that also uses Stave should pin the same revision when adopting Audition.
 

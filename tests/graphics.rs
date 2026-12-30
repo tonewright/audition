@@ -1,14 +1,19 @@
 //! End-to-end author checks, each with a concrete export and no renderer.
+#[macro_use]
+mod headers;
+
 use audition::{Checker, DESCRIPTION, EXPORT, Files, Status};
 use std::io;
+
+const HEAD: &str = described!("");
 
 struct Mod<'a>(&'a str);
 impl Files for Mod<'_> {
     fn text(&self, key: &str) -> io::Result<String> {
         Ok(match key {
-            DESCRIPTION => format!("format=98\nid='sample'\n{}", self.0),
-            EXPORT => r#"export=36
-[mesh.main]
+            DESCRIPTION => format!("{HEAD}id='sample'\n{}", self.0),
+            EXPORT => exported!(
+                r#"[mesh.main]
 vertices=3
 [mesh.main.buffers]
 index={file="Index.buf",format="DXGI_FORMAT_R32_UINT",stride=12}
@@ -17,6 +22,7 @@ position={file="Position.buf",stride=12}
 replaces={first=0,count=3}
 runs=[{piece="Cape",at=[0,3]}]
 "#
+            )
             .into(),
             _ => panic!("unexpected input {key}"),
         })
