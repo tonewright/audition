@@ -1,3 +1,5 @@
+#[macro_use]
+mod headers;
 #[path = "native/formats.rs"]
 mod formats;
 
@@ -9,8 +11,9 @@ use std::io;
 const MOD: &str = include_str!("../examples/two-forms/overtone.mod.toml");
 const EXPORTS: &str = include_str!("../examples/two-forms/.overtone/export.toml");
 const FACTS: &str = include_str!("../examples/target.toml");
-const SIMPLE: &str = "format=98\nid='demo'\n";
-const MAIN: &str = "export=36\n[mesh.main]\n";
+const HEAD: &str = described!("");
+const SIMPLE: &str = described!("id='demo'\n");
+const MAIN: &str = exported!("[mesh.main]\n");
 
 struct Memory<'a>(&'a str, Option<&'a str>);
 impl Files for Memory<'_> {
@@ -133,8 +136,11 @@ fn bad_or_unknown_target_contract_is_rejected() {
 
 #[test]
 fn spelling_offsets_are_bytes_and_columns_are_characters() {
-    let text =
-        "format=98\r\nid='demo'\r\n[bones.Body]\r\nbones=['腕']\r\nlike='soft'\r\nsetle=0.3\r\n";
+    let text = stated!(
+        "format=",
+        stave_schema::FORMAT,
+        "\r\nid='demo'\r\n[bones.Body]\r\nbones=['腕']\r\nlike='soft'\r\nsetle=0.3\r\n"
+    );
     let r = check(text, Some(MAIN));
     let f = r
         .findings()
@@ -148,7 +154,7 @@ fn spelling_offsets_are_bytes_and_columns_are_characters() {
 
 #[test]
 fn missing_id_warns_even_when_export_is_absent() {
-    let r = check("format=98\n", None);
+    let r = check(described!(""), None);
     assert_eq!(codes(&r), ["ID001"]);
     assert_eq!(r.findings()[0].severity, Severity::Warning);
     assert_eq!(r.status(), Status::Incomplete);
@@ -159,7 +165,7 @@ fn models_are_root_relative_and_part_textures_mesh_relative() {
     let text = format!(
         "{SIMPLE}[mesh.a]\nfolder='A'\nmodel='A/model.glb'\n[mesh.b]\nfolder='B'\nmodel='B/model.glb'\n[part.1]\nmesh='a'\ndiffuse='skin.dds'\nnormal='/shared.dds'\n[part.2]\nmesh='b'\ndiffuse='skin.dds'\neffectmask='#00000000'\n"
     );
-    let r = check(&text, Some("export=36\n[mesh.a]\n[mesh.b]\n"));
+    let r = check(&text, Some(exported!("[mesh.a]\n[mesh.b]\n")));
     assert_eq!(codes(&r), ["FILE001"], "{r:?}");
     assert!(r.findings()[0].message.contains("B/skin.dds"));
 }
@@ -169,7 +175,7 @@ fn ambiguous_folders_are_never_resolved_by_guessing() {
     let text = format!(
         "{SIMPLE}[mesh.a]\nfolder='A'\n[mesh.b]\nfolder='B'\n[part.1]\ndiffuse='unknown.dds'\n"
     );
-    let r = check(&text, Some("export=36\n[mesh.a]\n[mesh.b]\n"));
+    let r = check(&text, Some(exported!("[mesh.a]\n[mesh.b]\n")));
     assert!(r.skipped().iter().any(|s| s.check == "texture"));
 }
 
@@ -238,7 +244,7 @@ fn buffer_records_must_have_a_positive_stride() {
 #[test]
 fn unusable_ids_keep_their_own_location_and_never_hide_schema_errors() {
     for value in ["''", "'  '", r#""\t""#, "123"] {
-        let text = format!("format=98\nid={value}\n");
+        let text = format!("{HEAD}id={value}\n");
         for export in [None, Some(MAIN)] {
             let r = check(&text, export);
             let mut ids = r.findings().iter().filter(|f| f.code == "ID001");
@@ -255,7 +261,9 @@ fn unusable_ids_keep_their_own_location_and_never_hide_schema_errors() {
     }
 }
 
-const CAPE: &str = "export=36\n[mesh.main]\n[mesh.main.buffers]\nindex={file='main.buf',format='R32_UINT',stride=12}\n[mesh.main.component.4]\nruns=[{piece='Cape',at=[0,3]}]\n";
+const CAPE: &str = exported!(
+    "[mesh.main]\n[mesh.main.buffers]\nindex={file='main.buf',format='R32_UINT',stride=12}\n[mesh.main.component.4]\nruns=[{piece='Cape',at=[0,3]}]\n"
+);
 
 #[test]
 fn explicit_mesh_typos_are_independent_of_component_evidence() {

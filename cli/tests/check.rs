@@ -1,3 +1,7 @@
+#[macro_use]
+#[path = "../../tests/headers/mod.rs"]
+mod headers;
+
 use audition::{Checker, DESCRIPTION, EXPORT};
 use std::{
     fs,
@@ -22,7 +26,7 @@ fn folder(description: &str) -> TempDir {
     let dir = tempdir().unwrap();
     fs::create_dir(dir.path().join(".overtone")).unwrap();
     fs::write(dir.path().join(DESCRIPTION), description).unwrap();
-    fs::write(dir.path().join(EXPORT), "export=36\n[mesh.main]\n").unwrap();
+    fs::write(dir.path().join(EXPORT), exported!("[mesh.main]\n")).unwrap();
     dir
 }
 
@@ -37,7 +41,7 @@ fn cli(root: &TempDir, args: &[&str]) -> Output {
 
 #[test]
 fn json_is_deterministic_and_matches_library_without_writing() {
-    let dir = folder("format=98\nid='demo'\n[mesh.main]\nmodel='missing.glb'\n");
+    let dir = folder(described!("id='demo'\n[mesh.main]\nmodel='missing.glb'\n"));
     let r = Checker::new().check(dir.path()).unwrap();
     let first = cli(&dir, &["--json"]);
     assert_eq!(first.status.code(), Some(1));
@@ -48,13 +52,13 @@ fn json_is_deterministic_and_matches_library_without_writing() {
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
     assert_eq!(
         fs::read_to_string(dir.path().join(DESCRIPTION)).unwrap(),
-        "format=98\nid='demo'\n[mesh.main]\nmodel='missing.glb'\n"
+        described!("id='demo'\n[mesh.main]\nmodel='missing.glb'\n")
     );
 }
 
 #[test]
 fn strict_changes_policy_only() {
-    let dir = folder("format=98\n");
+    let dir = folder(described!(""));
     let normal = cli(&dir, &["--json"]);
     let strict = cli(&dir, &["--json", "--strict"]);
     assert_eq!(normal.status.code(), Some(0));
@@ -69,7 +73,9 @@ fn strict_changes_policy_only() {
 
 #[test]
 fn human_output_prioritizes_errors_and_explains_the_next_step() {
-    let dir = folder("format=98\n[mesh.main]\nmodel='gone.glb'\n[material.Idle]\nover='game'\n");
+    let dir = folder(described!(
+        "[mesh.main]\nmodel='gone.glb'\n[material.Idle]\nover='game'\n"
+    ));
     let run = cli(&dir, &[]);
     let text = String::from_utf8(run.stdout).unwrap();
     let error = text.find("Error FILE001  overtone.mod.toml:3:7").unwrap();
@@ -80,7 +86,7 @@ fn human_output_prioritizes_errors_and_explains_the_next_step() {
         "{text}"
     );
     assert!(text.contains("Failed  |  1 error  |  1 warning  |  1 advisory  |  0 skipped"));
-    let run = cli(&folder("format=98\n"), &["--strict"]);
+    let run = cli(&folder(described!("")), &["--strict"]);
     assert_eq!(run.status.code(), Some(1));
     assert!(
         String::from_utf8(run.stdout)
@@ -111,7 +117,7 @@ fn skipped_groups_expand_in_json() {
 
 #[test]
 fn incomplete_is_distinct_from_failed_and_operational_errors() {
-    let dir = folder("format=98\nid='demo'\n");
+    let dir = folder(described!("id='demo'\n"));
     fs::remove_file(dir.path().join(EXPORT)).unwrap();
     let out = cli(&dir, &["--json"]);
     assert_eq!(out.status.code(), Some(3));
@@ -154,7 +160,9 @@ fn checks_example_with_explicit_target() {
 #[cfg(unix)]
 #[test]
 fn linked_file_is_never_treated_as_an_asset() {
-    let dir = folder("format=98\nid='demo'\n[mesh.main]\nmodel='nested/model.glb'\n");
+    let dir = folder(described!(
+        "id='demo'\n[mesh.main]\nmodel='nested/model.glb'\n"
+    ));
     let outside = tempdir().unwrap();
     fs::write(outside.path().join("model.glb"), b"data").unwrap();
     std::os::unix::fs::symlink(outside.path(), dir.path().join("nested")).unwrap();
@@ -168,12 +176,12 @@ fn shared_assets_need_a_containing_library_and_stay_under_it() {
     fs::create_dir_all(root.join(".overtone")).unwrap();
     fs::write(
         root.join(EXPORT),
-        "export=36\n[mesh.main]\n[mesh.main.component.4]\nruns=[]\n",
+        exported!("[mesh.main]\n[mesh.main.component.4]\nruns=[]\n"),
     )
     .unwrap();
     fs::write(
         root.join(DESCRIPTION),
-        "format=98\nid='demo'\n[part.4]\ndiffuse='../shared.dds'",
+        described!("id='demo'\n[part.4]\ndiffuse='../shared.dds'"),
     )
     .unwrap();
     fs::write(library.path().join("shared.dds"), [1]).unwrap();
@@ -194,7 +202,7 @@ fn shared_assets_need_a_containing_library_and_stay_under_it() {
         std::os::unix::fs::symlink(elsewhere.path(), library.path().join("link")).unwrap();
         fs::write(
             root.join(DESCRIPTION),
-            "format=98\nid='demo'\n[part.4]\ndiffuse='../link/lost.dds'",
+            described!("id='demo'\n[part.4]\ndiffuse='../link/lost.dds'"),
         )
         .unwrap();
         assert_eq!(run(Some(library.path())).status.code(), Some(3));
@@ -204,10 +212,10 @@ fn shared_assets_need_a_containing_library_and_stay_under_it() {
 #[test]
 fn snapshot_is_opt_in_versioned_and_bound_to_both_records() {
     use audition::{Evidence, native::runtime::*};
-    let text = "format=98\nid='demo'\n";
+    let text = described!("id='demo'\n");
     let dir = folder(text);
     let file = dir.path().join("facts.json");
-    let mut facts = Evidence::new("build-7".into(), text, "export=36\n[mesh.main]\n");
+    let mut facts = Evidence::new("build-7".into(), text, exported!("[mesh.main]\n"));
     facts.plan = Some(Default::default());
     facts.observed = Some(Observations {
         builds: [1, 2].into(),
@@ -248,7 +256,9 @@ fn snapshot_is_opt_in_versioned_and_bound_to_both_records() {
 
 #[test]
 fn conflicts_report_both_locations() {
-    let dir = folder("format=98\nid='demo'\n[material.Test]\nparams.x=1\nparams.x0=2\n");
+    let dir = folder(described!(
+        "id='demo'\n[material.Test]\nparams.x=1\nparams.x0=2\n"
+    ));
     let run = cli(&dir, &[]);
     let text = String::from_utf8(run.stdout).unwrap();
     assert!(
@@ -260,7 +270,7 @@ fn conflicts_report_both_locations() {
 
 #[test]
 fn syntax_errors_name_the_problem_without_parser_debug_names() {
-    let dir = folder("format=98\nid='one'\nid='two'\n");
+    let dir = folder(described!("id='one'\nid='two'\n"));
     let text = String::from_utf8(cli(&dir, &[]).stdout).unwrap();
     assert!(
         text.contains("Duplicate key.") && !text.contains("KeyTwice"),

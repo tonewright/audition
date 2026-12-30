@@ -1,4 +1,4 @@
-use super::MAIN;
+use super::{HEAD, MAIN};
 #[path = "preflight/inputs.rs"]
 mod inputs;
 #[path = "preflight/ranges.rs"]
@@ -37,7 +37,7 @@ impl Files for Snapshot {
 }
 
 fn snapshot(body: &str) -> Snapshot {
-    Snapshot(format!("format=98\nid='sample'\n{body}\n"), MAIN.into())
+    Snapshot(format!("{HEAD}id='sample'\n{body}\n"), MAIN.into())
 }
 
 fn findings(report: &Report) -> Vec<(&str, usize)> {
@@ -64,7 +64,7 @@ macro_rules! case {
         #[test]
         fn $name() {
             let files = Snapshot(
-                format!("format=98\n{}\n{}{}\n", $id, $head, $tail),
+                format!("{HEAD}{}\n{}{}\n", $id, $head, $tail),
                 MAIN.replace(",at=[0,3]", $range),
             );
             let report = Checker::new().check_files(&files).unwrap();

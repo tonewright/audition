@@ -4,8 +4,8 @@ use audition::native::{decoded, geometry::Plan};
 
 #[test]
 fn shared_streams_use_one_lookup_and_the_first_site_per_snapshot() {
-    let source = r#"export=36
-[mesh.main]
+    let source = exported!(
+        r#"[mesh.main]
 [[mesh.main.pass]]
 reads={t0={file='./data/index.buf'}}
 [mesh.main.buffers]
@@ -14,7 +14,8 @@ index={file='data/index.buf',format='R32_UINT',stride=12}
 index={file='data\index.buf',format='R32_UINT',stride=12}
 [mesh.main.component.4]
 runs=[{piece='Cape',at=[0,3]}]
-"#;
+"#
+    );
     let plan = Plan::read(source);
     for bytes in [None, Some(12), Some(8)] {
         let mut calls = 0;
@@ -104,7 +105,7 @@ fn a_padding_warning_and_an_unchecked_draw_retain_their_distinct_kinds() {
 
 #[test]
 fn empty_auxiliary_path_is_rejected_before_io() {
-    let text = "export=36\n[mesh.main]\n[[mesh.main.pass]]\nhlsl=''\n";
+    let text = exported!("[mesh.main]\n[[mesh.main.pass]]\nhlsl=''\n");
     let found =
         decoded::Files::default().export::<Host>(&Plan::read(text), text, |_| false, |_| panic!());
     assert_eq!(found.len(), 1);

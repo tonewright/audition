@@ -27,6 +27,39 @@ fn readme_headers_match_stave() {
 }
 
 #[test]
+fn the_example_states_the_versions_stave_reads() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+    let bless = std::env::var_os("AUDITION_BLESS").is_some();
+    let held = |file: &str, want: &dyn Fn(&str) -> String| {
+        let text = std::fs::read_to_string(root.join(file)).unwrap();
+        let want = want(&text);
+        if bless && text != want {
+            std::fs::write(root.join(file), &want).unwrap();
+        }
+        assert!(
+            bless || text == want,
+            "examples/{file} is not at Stave's version: AUDITION_BLESS=1 writes it"
+        );
+        want
+    };
+    let headed =
+        |header: String| move |text: &str| header.clone() + text.split_once('\n').unwrap().1;
+    let description = held(
+        "two-forms/overtone.mod.toml",
+        &headed(format!("format = {FORMAT}\n")),
+    );
+    let export = held(
+        "two-forms/.overtone/export.toml",
+        &headed(Kind::Export.header()),
+    );
+    held("target.toml", &|text| {
+        let (before, rest) = text.split_once("fingerprint = \"").unwrap();
+        let digest = audition::fingerprint(&description, &export);
+        format!("{before}fingerprint = \"{digest}{}", &rest[digest.len()..])
+    });
+}
+
+#[test]
 fn current_headers_pass_without_host_facts() {
     let text = format!("format = {FORMAT}\nid = 'sample'\n");
     let export = format!("{}[mesh.main]\n", Kind::Export.header());
