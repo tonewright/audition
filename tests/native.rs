@@ -458,3 +458,36 @@ fn unknown_colour_space_and_invalid_still_are_not_ignored() {
         assert!(codes(&r).contains(&code), "{r:?}")
     }
 }
+
+#[test]
+fn palette_context_distinguishes_meshes_and_missing_evidence() {
+    use audition::{ComponentRef, SkipCause};
+    let part = |mesh: &str| {
+        Some(ComponentRef {
+            mesh: mesh.into(),
+            number: 4,
+        })
+    };
+    let r = check(MOD, Some(EXPORTS));
+    let skips: Vec<_> = r
+        .skipped()
+        .iter()
+        .filter(|s| s.check == "palette")
+        .map(|s| (s.component.clone(), s.cause))
+        .collect();
+    assert_eq!(
+        skips,
+        ["base", "stage"].map(|m| (part(m), Some(SkipCause::MissingPaletteMinimum)))
+    );
+    let export = EXPORTS.replace("bones = [0, 1, 2]", "");
+    let r = capacity(MOD, &export, 32)
+        .check_files(&Memory(MOD, Some(&export)))
+        .unwrap();
+    let skip = r.skipped().iter().find(|s| s.check == "palette").unwrap();
+    assert_eq!(
+        (skip.component.clone(), skip.cause),
+        (part("base"), Some(SkipCause::ImplicitPalette))
+    );
+    let short = r.findings().iter().find(|f| f.code == "BONE003").unwrap();
+    assert_eq!(short.component, part("stage"));
+}

@@ -64,6 +64,8 @@ pub struct Finding {
     pub suggestion: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub counts: Option<Counts>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub component: Option<ComponentRef>,
 }
 
 impl Finding {
@@ -115,6 +117,26 @@ pub enum Constraint {
 pub struct Skipped {
     pub check: String,
     pub reason: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub component: Option<ComponentRef>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cause: Option<SkipCause>,
+}
+
+/// Export identity. Component numbers are local to a mesh.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ComponentRef {
+    pub mesh: String,
+    pub number: u32,
+}
+
+/// Machine-readable reasons for checks that need additional evidence.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum SkipCause {
+    MissingPaletteMinimum,
+    ImplicitPalette,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -181,6 +203,16 @@ impl Output {
         self.skipped.insert(Skipped {
             check: check.into(),
             reason: reason.into(),
+            component: None,
+            cause: None,
+        });
+    }
+    pub fn skip_palette(&mut self, component: ComponentRef, cause: SkipCause, reason: String) {
+        self.skipped.insert(Skipped {
+            check: "palette".into(),
+            component: Some(component),
+            cause: Some(cause),
+            reason,
         });
     }
     pub fn add(
@@ -201,6 +233,7 @@ impl Output {
             message: message.into(),
             suggestion: None,
             counts: None,
+            component: None,
         });
         self.findings.last_mut().unwrap()
     }
