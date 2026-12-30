@@ -13,11 +13,11 @@ stave-intent.workspace = true
 stave-doc.workspace = true
 stave-records.workspace = true
 tacet = { features = ["serde"], git = "https://github.com/tonewright/tacet", rev = "9f21c6be231d7b249ba30eb8a24cf6a7f127d2e9" }
-stave-piece-names = { git = "https://github.com/tonewright/stave", rev = "5709ffc71047a915793488423edfcde81fd1e323" }
+stave-piece-names = { git = "https://github.com/tonewright/stave", rev = "d2b35734e231f5eb716f0df181ef55efb8f17d69" }
 serde = { version = "1", features = ["derive"] }
-stave-locale = { git = "https://github.com/tonewright/stave", rev = "5709ffc71047a915793488423edfcde81fd1e323" }
-stave-wording = { git = "https://github.com/tonewright/stave", rev = "5709ffc71047a915793488423edfcde81fd1e323" }
-stave-schema = { git = "https://github.com/tonewright/stave", rev = "5709ffc71047a915793488423edfcde81fd1e323" }
+stave-locale = { git = "https://github.com/tonewright/stave", rev = "d2b35734e231f5eb716f0df181ef55efb8f17d69" }
+stave-wording = { git = "https://github.com/tonewright/stave", rev = "d2b35734e231f5eb716f0df181ef55efb8f17d69" }
+stave-schema = { git = "https://github.com/tonewright/stave", rev = "d2b35734e231f5eb716f0df181ef55efb8f17d69" }
 texture-words = { git = "https://github.com/tonewright/lexicon", rev = "4dab5ae69238ac363e3dd6b2e2ea73b5571ecd6b" }
 blake3 = { version = "1", features = ["pure"] }
-stave-condition = { git = "https://github.com/tonewright/stave", rev = "5709ffc71047a915793488423edfcde81fd1e323" }
+stave-condition = { git = "https://github.com/tonewright/stave", rev = "d2b35734e231f5eb716f0df181ef55efb8f17d69" }

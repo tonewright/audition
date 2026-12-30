@@ -109,7 +109,7 @@ compatibility with the target you supply.
 | File | Supported header |
 | --- | --- |
 | `overtone.mod.toml` | `format = 98` |
-| `.overtone/export.toml` | `export = 35` |
+| `.overtone/export.toml` | `export = 36` |
 
 See [validation coverage](docs/CHECKED.md) for the rules and the evidence each
 one needs. A passing check cannot predict how a mod will look in game.

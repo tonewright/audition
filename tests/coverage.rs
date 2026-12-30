@@ -2,7 +2,7 @@ use audition::{Category, Checker, DESCRIPTION, EXPORT, Files, Report, Status, Ta
 use std::{cell::RefCell, collections::BTreeMap, io};
 
 const BASE: &str = "format=98\nid='demo'\n";
-const MAIN: &str = "export=35\n[mesh.main]\n";
+const MAIN: &str = "export=36\n[mesh.main]\n";
 const PART: &str = "[mesh.main.buffers]\nindex={file='draw.buf',stride=12,format='R32_UINT'}\n[mesh.main.component.4]\nruns=[{piece='Cape',at=[0,3]},{at=[3,3]}]\n";
 const STREAMS: &str = "[mesh.main.buffers]\nposition={file='p.buf',stride=12}\nindex={file='i.buf',stride=0,format='DXGI_FORMAT_R16_UINT'}\n";
 const DIGEST: &str = "model_digest='1234567890abcdef1234567890abcdef'\n";

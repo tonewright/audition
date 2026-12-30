@@ -7,7 +7,7 @@ impl Files for Mod<'_> {
     fn text(&self, key: &str) -> io::Result<String> {
         Ok(match key {
             DESCRIPTION => format!("format=98\nid='sample'\n{}", self.0),
-            EXPORT => r#"export=35
+            EXPORT => r#"export=36
 [mesh.main]
 vertices=3
 [mesh.main.buffers]

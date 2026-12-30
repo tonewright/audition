@@ -12,5 +12,5 @@ spring_limit = 32
 4 = 3
 
 [resolved]
-fingerprint = "371907f762e96465a36c8f6c8946964f427736f7721e403c4571c570e7395db9"
+fingerprint = "f40c8725a8aa7e1eef19b32eda647510b576b92a2c0acf78f851264a2dd5538e"
 spring_slots = { base = 32, stage = 33 }

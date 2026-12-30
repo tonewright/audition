@@ -22,7 +22,7 @@ fn folder(description: &str) -> TempDir {
     let dir = tempdir().unwrap();
     fs::create_dir(dir.path().join(".overtone")).unwrap();
     fs::write(dir.path().join(DESCRIPTION), description).unwrap();
-    fs::write(dir.path().join(EXPORT), "export=35\n[mesh.main]\n").unwrap();
+    fs::write(dir.path().join(EXPORT), "export=36\n[mesh.main]\n").unwrap();
     dir
 }
 
@@ -168,7 +168,7 @@ fn shared_assets_need_a_containing_library_and_stay_under_it() {
     fs::create_dir_all(root.join(".overtone")).unwrap();
     fs::write(
         root.join(EXPORT),
-        "export=35\n[mesh.main]\n[mesh.main.component.4]\nruns=[]\n",
+        "export=36\n[mesh.main]\n[mesh.main.component.4]\nruns=[]\n",
     )
     .unwrap();
     fs::write(
@@ -207,7 +207,7 @@ fn snapshot_is_opt_in_versioned_and_bound_to_both_records() {
     let text = "format=98\nid='demo'\n";
     let dir = folder(text);
     let file = dir.path().join("facts.json");
-    let mut facts = Evidence::new("build-7".into(), text, "export=35\n[mesh.main]\n");
+    let mut facts = Evidence::new("build-7".into(), text, "export=36\n[mesh.main]\n");
     facts.plan = Some(Default::default());
     facts.observed = Some(Observations {
         builds: [1, 2].into(),
