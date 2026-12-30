@@ -131,4 +131,4 @@ with the included example.
 
 ## Project
 
-[Design](docs/BOUNDARIES.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [GPL-3.0-or-later](LICENSE)
+[Design](docs/BOUNDARIES.md) · [Contributing](CONTRIBUTING.md) · [Security](https://github.com/tonewright/audition/security) · [GPL-3.0-or-later](LICENSE)
