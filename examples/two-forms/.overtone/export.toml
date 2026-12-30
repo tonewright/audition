@@ -1,4 +1,4 @@
-export = 35
+export = 36
 
 [mesh.base.component.4]
 bones = [0, 1, 2]

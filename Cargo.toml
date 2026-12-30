@@ -15,19 +15,19 @@ resolver = "3"
 version = "0.1.0"
 
 [workspace.dependencies]
-stave-records = { git = "https://github.com/tonewright/stave", rev = "5709ffc71047a915793488423edfcde81fd1e323" }
-contained = { git = "https://github.com/tonewright/stave", rev = "5709ffc71047a915793488423edfcde81fd1e323" }
-stave-intent = { git = "https://github.com/tonewright/stave", rev = "5709ffc71047a915793488423edfcde81fd1e323" }
-stave-doc = { git = "https://github.com/tonewright/stave", rev = "5709ffc71047a915793488423edfcde81fd1e323" }
+stave-records = { git = "https://github.com/tonewright/stave", rev = "d2b35734e231f5eb716f0df181ef55efb8f17d69" }
+contained = { git = "https://github.com/tonewright/stave", rev = "d2b35734e231f5eb716f0df181ef55efb8f17d69" }
+stave-intent = { git = "https://github.com/tonewright/stave", rev = "d2b35734e231f5eb716f0df181ef55efb8f17d69" }
+stave-doc = { git = "https://github.com/tonewright/stave", rev = "d2b35734e231f5eb716f0df181ef55efb8f17d69" }
 
 [dependencies]
 audition-native = { path = "crates/native" }
-stave-condition = { git = "https://github.com/tonewright/stave", rev = "5709ffc71047a915793488423edfcde81fd1e323" }
+stave-condition = { git = "https://github.com/tonewright/stave", rev = "d2b35734e231f5eb716f0df181ef55efb8f17d69" }
 contained.workspace = true
 stave-intent.workspace = true
-stave-schema = { git = "https://github.com/tonewright/stave", rev = "5709ffc71047a915793488423edfcde81fd1e323" }
+stave-schema = { git = "https://github.com/tonewright/stave", rev = "d2b35734e231f5eb716f0df181ef55efb8f17d69" }
 stave-doc.workspace = true
-stave-controls = { git = "https://github.com/tonewright/stave", rev = "5709ffc71047a915793488423edfcde81fd1e323" }
+stave-controls = { git = "https://github.com/tonewright/stave", rev = "d2b35734e231f5eb716f0df181ef55efb8f17d69" }
 stave-records.workspace = true
 serde = { version = "1", features = ["derive"] }
 blake3 = { version = "1", features = ["pure"] }

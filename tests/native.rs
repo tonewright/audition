@@ -10,7 +10,7 @@ const MOD: &str = include_str!("../examples/two-forms/overtone.mod.toml");
 const EXPORTS: &str = include_str!("../examples/two-forms/.overtone/export.toml");
 const FACTS: &str = include_str!("../examples/target.toml");
 const SIMPLE: &str = "format=98\nid='demo'\n";
-const MAIN: &str = "export=35\n[mesh.main]\n";
+const MAIN: &str = "export=36\n[mesh.main]\n";
 
 struct Memory<'a>(&'a str, Option<&'a str>);
 impl Files for Memory<'_> {
@@ -159,7 +159,7 @@ fn models_are_root_relative_and_part_textures_mesh_relative() {
     let text = format!(
         "{SIMPLE}[mesh.a]\nfolder='A'\nmodel='A/model.glb'\n[mesh.b]\nfolder='B'\nmodel='B/model.glb'\n[part.1]\nmesh='a'\ndiffuse='skin.dds'\nnormal='/shared.dds'\n[part.2]\nmesh='b'\ndiffuse='skin.dds'\neffectmask='#00000000'\n"
     );
-    let r = check(&text, Some("export=35\n[mesh.a]\n[mesh.b]\n"));
+    let r = check(&text, Some("export=36\n[mesh.a]\n[mesh.b]\n"));
     assert_eq!(codes(&r), ["FILE001"], "{r:?}");
     assert!(r.findings()[0].message.contains("B/skin.dds"));
 }
@@ -169,7 +169,7 @@ fn ambiguous_folders_are_never_resolved_by_guessing() {
     let text = format!(
         "{SIMPLE}[mesh.a]\nfolder='A'\n[mesh.b]\nfolder='B'\n[part.1]\ndiffuse='unknown.dds'\n"
     );
-    let r = check(&text, Some("export=35\n[mesh.a]\n[mesh.b]\n"));
+    let r = check(&text, Some("export=36\n[mesh.a]\n[mesh.b]\n"));
     assert!(r.skipped().iter().any(|s| s.check == "texture"));
 }
 
@@ -255,7 +255,7 @@ fn unusable_ids_keep_their_own_location_and_never_hide_schema_errors() {
     }
 }
 
-const CAPE: &str = "export=35\n[mesh.main]\n[mesh.main.buffers]\nindex={file='main.buf',format='R32_UINT',stride=12}\n[mesh.main.component.4]\nruns=[{piece='Cape',at=[0,3]}]\n";
+const CAPE: &str = "export=36\n[mesh.main]\n[mesh.main.buffers]\nindex={file='main.buf',format='R32_UINT',stride=12}\n[mesh.main.component.4]\nruns=[{piece='Cape',at=[0,3]}]\n";
 
 #[test]
 fn explicit_mesh_typos_are_independent_of_component_evidence() {

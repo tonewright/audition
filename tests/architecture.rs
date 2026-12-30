@@ -28,7 +28,7 @@ impl Files for Snapshot<'_> {
 #[test]
 fn the_folder_reports_each_decoded_reference_once_at_the_same_span() {
     let description = "format=98\nid='example'\n[option.style]\non.show=['Missing']\non.wear.Cape='Absent'\n[piece.Cape]\n[material.Idle]\nover='own'\n";
-    let export = "export=35\n[mesh.main]\n[mesh.main.buffers]\nindex={file='i.buf',stride=12,format='R32_UINT'}\n[mesh.main.component.4]\nruns=[{piece='Cape',at=[0,3]}]\n";
+    let export = "export=36\n[mesh.main]\n[mesh.main.buffers]\nindex={file='i.buf',stride=12,format='R32_UINT'}\n[mesh.main.component.4]\nruns=[{piece='Cape',at=[0,3]}]\n";
     let intent = Intent::read(description);
     let mut inventory = Pieces::default();
     inventory.insert(Some("4"), "Cape");
@@ -151,7 +151,7 @@ fn the_card_reader_and_preview_loader_share_a_path_policy() {
         let why = picture_path(file).unwrap_err();
         let text = format!("format=98\nid='sample'\n[card]\npicture='{file}'");
         let report = Checker::new()
-            .check_files(&Snapshot(&text, "export=35"))
+            .check_files(&Snapshot(&text, "export=36"))
             .unwrap();
         let mut findings = report.findings().iter().filter(|f| f.code == "CARD002");
         assert!(findings.next().unwrap().message.contains(&why.to_string()));
@@ -227,7 +227,7 @@ fn placement_requires_evidence_and_preserves_each_selector_span() {
     assert_eq!(issues.len(), 1);
     let span = issues[0].span;
     assert_eq!(&text[span.from as usize..span.to as usize], "'Gone'");
-    let export = "export=35\n[mesh.main]\nvertices=3\n[mesh.main.buffers]\nindex={file='i.buf',stride=12,format='R32_UINT'}\n[mesh.main.component.4]\nruns=[{piece='Cape',at=[0,3]}]\n";
+    let export = "export=36\n[mesh.main]\nvertices=3\n[mesh.main.buffers]\nindex={file='i.buf',stride=12,format='R32_UINT'}\n[mesh.main.component.4]\nruns=[{piece='Cape',at=[0,3]}]\n";
     let report = Checker::new().check_files(&Snapshot(text, export)).unwrap();
     let mut targets = report.findings().iter().filter(|f| f.code == "ON001");
     let at = &targets.next().unwrap().location;
@@ -240,7 +240,7 @@ fn layer_cardinality_uses_drawn_components() {
     let text = "format=98\nid='example'\n[material.Test]\nover='game'\n[layer.Trim]\nmaterial='Test'\non='*'";
     for (runs, ambiguous) in [("[]", false), ("[{piece='Trim',at=[0,3]}]", true)] {
         let export = format!(
-            "export=35\n[mesh.main]\nvertices=3\n[mesh.main.buffers]\nindex={{file='i.buf',stride=12,format='R32_UINT'}}\n[mesh.main.component.4]\nruns=[{{piece='Cape',at=[0,3]}}]\n[mesh.main.component.5]\nruns={runs}"
+            "export=36\n[mesh.main]\nvertices=3\n[mesh.main.buffers]\nindex={{file='i.buf',stride=12,format='R32_UINT'}}\n[mesh.main.component.4]\nruns=[{{piece='Cape',at=[0,3]}}]\n[mesh.main.component.5]\nruns={runs}"
         );
         let report = Checker::new()
             .check_files(&Snapshot(text, &export))

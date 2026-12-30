@@ -2,7 +2,7 @@
 use audition::{Checker, DESCRIPTION, EXPORT, Files, Status};
 use std::io;
 
-const MAIN: &str = r#"export=35
+const MAIN: &str = r#"export=36
 [mesh.main]
 vertices=3
 [mesh.main.buffers]

@@ -8,7 +8,7 @@ impl Files for Snapshot {
     fn text(&self, key: &str) -> io::Result<String> {
         match key {
             DESCRIPTION => Ok("format=98\nid='sample'\n[piece.Cape]\nmaterial='Linen'\n[material.Linen]\nover='game'\n".into()),
-            EXPORT => Ok(r#"export=35
+            EXPORT => Ok(r#"export=36
 [mesh.main]
 vertices=3
 [mesh.main.buffers]
