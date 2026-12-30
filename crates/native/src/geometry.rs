@@ -12,20 +12,20 @@ pub fn range(value: Value<'_>) -> Option<[u32; 2]> {
         .bytes()
         .all(|c| c.is_ascii_digit() || b"[], \t".contains(&c))
     {
-        let mut items = value.array()?;
-        let mut next = || {
-            let item = items.next()?;
-            let n = item.raw();
-            (n == "0" || !n.starts_with('0'))
-                .then(|| item.as_u32())
-                .flatten()
+        let body = value.raw().strip_prefix('[')?.strip_suffix(']')?.trim_end();
+        let (first, count) = body.strip_suffix(',').unwrap_or(body).split_once(',')?;
+        let decimal = |text: &str| {
+            let item = Value::of(text);
+            if item.raw().starts_with('0') && item.raw() != "0" {
+                return None;
+            }
+            item.as_u32()
         };
-        let pair = [next()?, next()?];
-        return items.next().is_none().then_some(pair);
+        return Some([decimal(first)?, decimal(count)?]);
     }
     let source = format!("at={}", value.raw());
     let tree = Tree::of(&Document::parse(&source));
-    if !tree.faults().is_empty() {
+    if !tree.faults().is_empty() || tree.len(tree.root()) != 1 {
         return None;
     }
     layer_range(&tree, tree.root())
@@ -33,13 +33,7 @@ pub fn range(value: Value<'_>) -> Option<[u32; 2]> {
 
 /// A layer owns triangles only if it supplies a well-formed range.
 pub fn layer_range(tree: &Tree<'_>, item: Id) -> Option<[u32; 2]> {
-    let at = tree.get(item, "at")?;
-    if tree.shape(at) != Shape::Array || tree.len(at) != 2 {
-        return None;
-    }
-    let mut items = tree.children(at);
-    let mut next = || u32::try_from(tree.integer(items.next()?)?).ok();
-    Some([next()?, next()?])
+    stave_records::draw_range(tree, item).value()
 }
 
 /// Portable outcome. Missing evidence is distinct from invalid input.
@@ -83,6 +77,11 @@ fn path(name: std::borrow::Cow<'_, str>) -> String {
         return local;
     }
     name.into_owned()
+}
+
+struct Bindings<'a> {
+    default: Binding,
+    named: std::collections::BTreeMap<&'a str, Binding>,
 }
 
 struct Stream {
@@ -224,15 +223,25 @@ impl Plan {
         let default = mesh.buffers.map_or(Binding::Absent, |id| {
             self.streams(tree, id, mesh.vertices, Binding::Absent)
         });
-        let sources: std::collections::BTreeMap<_, _> = mesh
+        let named = mesh
             .sources
             .iter()
             .map(|&id| (tree.key(id), self.streams(tree, id, None, default)))
             .collect();
+        let bindings = Bindings { default, named };
         for component in &mesh.components {
-            // Stave already decoded these ranges when it read the component.
             for run in &component.runs {
-                self.draw(tree, run.table, run.range, "run", default, &sources);
+                let source = tree
+                    .get(run.table, "source")
+                    .map(|id| (id, tree.string(id)));
+                self.draw(
+                    tree,
+                    run.table,
+                    run.range_field(tree),
+                    source,
+                    "run",
+                    &bindings,
+                );
             }
             let layers = match component.draws(tree, DrawKind::Layer) {
                 Field::Value(_, layers) => layers,
@@ -265,14 +274,8 @@ impl Plan {
                         tree.span(id),
                     );
                 }
-                self.draw(
-                    tree,
-                    layer.table,
-                    layer.range.value(),
-                    "layer",
-                    default,
-                    &sources,
-                );
+                let source = layer.source.id().map(|id| (id, layer.source.value()));
+                self.draw(tree, layer.table, layer.range, source, "layer", &bindings);
             }
         }
     }
@@ -281,19 +284,20 @@ impl Plan {
         &mut self,
         tree: &Tree<'_>,
         item: Id,
-        range: Option<[u32; 2]>,
+        range: Field<[u32; 2]>,
+        source: Option<(Id, Option<std::borrow::Cow<'_, str>>)>,
         kind: &str,
-        default: Binding,
-        sources: &std::collections::BTreeMap<&str, Binding>,
+        bindings: &Bindings<'_>,
     ) {
-        let at = tree.span(tree.get(item, "at").unwrap_or(item));
+        let at = tree.span(range.id().unwrap_or(item));
+        let range = range.value();
         if range.is_none() {
             self.problem(at, "RANGE001", format!(
                 "Invalid {kind} range. Set `at = [first, count]` using two unsigned 32-bit integers."
             ));
         }
-        let binding = if let Some(id) = tree.get(item, "source") {
-            let Some(slot) = tree.string(id).and_then(|name| sources.get(name.as_ref())) else {
+        let binding = if let Some((id, name)) = source {
+            let Some(slot) = name.and_then(|name| bindings.named.get(name.as_ref())) else {
                 self.problem(tree.span(id), "SOURCE001", format!(
                     "Unknown mesh source {}. Declare it on this mesh or omit `source` to use the mesh buffers.",
                     tree.text(id)
@@ -302,7 +306,7 @@ impl Plan {
             };
             *slot
         } else {
-            default
+            bindings.default
         };
         let Some(range) = range.filter(|r| r[1] != 0) else {
             return;

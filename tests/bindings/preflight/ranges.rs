@@ -17,6 +17,27 @@ fn cached_plan_reads_fresh_lengths_and_never_uses_an_absent_override() {
 }
 
 #[test]
+fn raw_range_requires_one_pair() {
+    let read = |s| audition::native::geometry::range(stave_doc::Value::of(s));
+    assert_eq!(read("[0, 3, ]"), Some([0, 3]));
+    assert_eq!(read("[0x10, 1_000]"), Some([16, 1000]));
+    for bad in ["[1,,2]", "[,1,2]", "[1,2,,]", "[1,2]\nextra=1"] {
+        assert_eq!(read(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn invalid_run_fields_point_to_their_own_values() {
+    let source = "export=35\n[mesh.coat.component.0]\nruns=[{at=[0,0]},{at=[1,-2],source=false}]";
+    let mut found = Vec::new();
+    audition::native::geometry::Plan::read(source).check(
+        |_| None,
+        |issue| found.push((issue.code, issue.at.of(source))),
+    );
+    assert_eq!(found, [("RANGE001", "[1,-2]"), ("SOURCE001", "false")]);
+}
+
+#[test]
 fn unknown_width_is_reported_once_and_partial_exports_are_explicit() {
     let check = |export: &str| {
         let mut found = Vec::new();
