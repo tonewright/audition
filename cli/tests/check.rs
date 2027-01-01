@@ -277,3 +277,26 @@ fn syntax_errors_name_the_problem_without_parser_debug_names() {
         "{text}"
     );
 }
+
+#[test]
+fn component_diagnostics_match_the_library_and_keep_schema_one() {
+    let dir = folder(described!("id='demo'\n"));
+    let export = exported!(
+        "[mesh.main.component.4]\nbones=[0,65534]\n[mesh.main.component.04]\nbones=[65535]\n"
+    );
+    fs::write(dir.path().join(EXPORT), export).unwrap();
+    let result = cli(&dir, &["--json"]);
+    assert_eq!(result.status.code(), Some(1));
+    let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    let expected = Checker::new().check(dir.path()).unwrap();
+    assert_eq!(report, serde_json::to_value(expected).unwrap());
+    assert_eq!(report["schema"], 1);
+    let part = serde_json::json!({"mesh":"main","number":4});
+    for finding in report["findings"].as_array().unwrap() {
+        assert_eq!(finding["component"], part);
+    }
+    let skip = &report["skipped"][0];
+    assert_eq!(skip["check"], "palette");
+    assert_eq!(skip["component"], part);
+    assert_eq!(skip["cause"], "missing_palette_minimum");
+}

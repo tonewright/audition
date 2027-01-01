@@ -207,7 +207,16 @@ impl Output {
             cause: None,
         });
     }
-    pub fn skip_palette(&mut self, component: ComponentRef, cause: SkipCause, reason: String) {
+    pub fn skip_palette(&mut self, component: ComponentRef, cause: SkipCause) {
+        let ComponentRef { mesh, number } = &component;
+        let reason = match cause {
+            SkipCause::ImplicitPalette => {
+                format!("Mesh {mesh:?}, component {number} uses an implicit mapping.")
+            }
+            SkipCause::MissingPaletteMinimum => {
+                format!("No minimum list size for mesh {mesh:?}, component {number}.")
+            }
+        };
         self.skipped.insert(Skipped {
             check: "palette".into(),
             component: Some(component),

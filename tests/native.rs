@@ -2,6 +2,8 @@
 mod headers;
 #[path = "native/formats.rs"]
 mod formats;
+#[path = "native/palettes.rs"]
+mod palettes;
 
 use audition::{
     Checker, DESCRIPTION, EXPORT, Files, Report, Severity, Status, Target, fingerprint,
@@ -215,17 +217,6 @@ fn missing_empty_and_inaccessible_assets_are_distinct() {
                 Status::Failed
             }
         );
-    }
-}
-
-#[test]
-fn reject_reserved_slots_and_wrong_types() {
-    for value in ["[65535]", "[-1]", "[2.0]", "[1,'2']", "1"] {
-        let r = check(
-            SIMPLE,
-            Some(&format!("{MAIN}[mesh.main.component.1]\nbones={value}")),
-        );
-        assert_eq!(codes(&r), ["BONE002"], "{value}");
     }
 }
 
@@ -465,37 +456,4 @@ fn unknown_colour_space_and_invalid_still_are_not_ignored() {
     for code in ["SPACE001", "STILL001"] {
         assert!(codes(&r).contains(&code), "{r:?}")
     }
-}
-
-#[test]
-fn palette_context_distinguishes_meshes_and_missing_evidence() {
-    use audition::{ComponentRef, SkipCause};
-    let part = |mesh: &str| {
-        Some(ComponentRef {
-            mesh: mesh.into(),
-            number: 4,
-        })
-    };
-    let r = check(MOD, Some(EXPORTS));
-    let skips: Vec<_> = r
-        .skipped()
-        .iter()
-        .filter(|s| s.check == "palette")
-        .map(|s| (s.component.clone(), s.cause))
-        .collect();
-    assert_eq!(
-        skips,
-        ["base", "stage"].map(|m| (part(m), Some(SkipCause::MissingPaletteMinimum)))
-    );
-    let export = EXPORTS.replace("bones = [0, 1, 2]", "");
-    let r = capacity(MOD, &export, 32)
-        .check_files(&Memory(MOD, Some(&export)))
-        .unwrap();
-    let skip = r.skipped().iter().find(|s| s.check == "palette").unwrap();
-    assert_eq!(
-        (skip.component.clone(), skip.cause),
-        (part("base"), Some(SkipCause::ImplicitPalette))
-    );
-    let short = r.findings().iter().find(|f| f.code == "BONE003").unwrap();
-    assert_eq!(short.component, part("stage"));
 }

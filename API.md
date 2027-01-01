@@ -91,6 +91,11 @@ The in-process adapter also consumes host-specific compiler, object,
 face, outfit and merge data. These checks require the host and are outside
 the four replay sections.
 
+For a decoded export, [`native::export::palette`](crates/native/src/export.rs)
+takes the export tree and a component from that record. An explicit list
+provides a slot count and span, including for an empty list. An invalid list
+provides its span. An implicit mapping has no list to measure.
+
 For repeated checks of an immutable export, retain a
 [`geometry::Plan`](crates/native/src/geometry.rs) with the original record.
 Pass new payload lengths on each check. Rebuild the plan when the export
@@ -156,7 +161,9 @@ error. Use the codes and structured fields for automation. Messages can change.
   supply `cause` (`missing_palette_minimum` or `implicit_palette`).
 - Palette skips and findings `EXPORT003`, `BONE002` and `BONE003` carry
   `component` with the export mesh name (`mesh`) and component `number`.
-  Match both fields. Treat absent context and unknown causes as unclassified.
+  Match both fields. For duplicate numbers, `EXPORT003` points to the repeated
+  declaration and includes the first in `related`. Use these locations to tell
+  the declarations apart. Treat absent context and unknown causes as unclassified.
   Display messages as text without parsing them.
 
 Readers should accept additional fields. Changing the meaning of an existing

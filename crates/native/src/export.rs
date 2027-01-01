@@ -1,6 +1,6 @@
 //! Read the author's record once. Partial inventories cannot prove absence.
-use stave_doc::{FaultKind, Span};
-use stave_records::{Error, Export, File, Kind};
+use stave_doc::{FaultKind, Shape, Span, Tree};
+use stave_records::{Component, Error, Export, File, Kind};
 
 #[derive(Clone, Debug)]
 pub struct Problem {
@@ -21,23 +21,24 @@ pub fn syntax(kind: FaultKind) -> &'static str {
 }
 
 pub fn read(text: &str) -> Result<(File<'_>, Export), Vec<Problem>> {
-    let file = File::read(Kind::Export, text).map_err(|why| {
-        let (at, message) = match why {
-            Error::Syntax(f) => (f.span, syntax(f.kind).to_owned()),
-            Error::Version(_) => (
-                Span::default(),
+    let file = File::read_located(Kind::Export, text).map_err(|failure| {
+        let message = match failure.reason {
+            Error::Syntax(f) => syntax(f.kind).to_owned(),
+            Error::Version(_) => {
+                let reason = if failure.missing.is_some() {
+                    "Missing"
+                } else {
+                    "Unsupported"
+                };
                 format!(
-                    "Missing or unsupported export version. Re-export with a tool that writes {}.",
+                    "{reason} export version. Re-export with a tool that writes {}.",
                     Kind::Export.header().trim()
-                ),
-            ),
-            _ => (
-                Span::default(),
-                "Cannot read the export. Regenerate it from the source mesh.".into(),
-            ),
+                )
+            }
+            _ => "Cannot read the export. Regenerate it from the source mesh.".into(),
         };
         vec![Problem {
-            at,
+            at: failure.span.unwrap_or_default(),
             code: "EXPORT001",
             message,
         }]
@@ -56,4 +57,33 @@ pub fn read(text: &str) -> Result<(File<'_>, Export), Vec<Problem>> {
             message: format!("Unrecognized or malformed export entry {:?}.", tree.key(id)),
         })
         .collect())
+}
+
+/// Evidence from a component's bone list, independent of target requirements.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Palette {
+    Implicit,
+    Invalid(Span),
+    Explicit { at: Span, slots: u64 },
+}
+
+/// Inspect an exported component using the tree it came from. An empty list
+/// is explicit. Only decimal slots below the reserved u16::MAX are usable.
+pub fn palette(tree: &Tree<'_>, part: &Component) -> Palette {
+    let Some(list) = tree.get(part.table, "bones") else {
+        return Palette::Implicit;
+    };
+    let at = tree.span(list);
+    if tree.shape(list) != Shape::Array {
+        return Palette::Invalid(at);
+    }
+    let mut slots = 0;
+    for id in tree.children(list) {
+        let raw = tree.span(id).of(tree.source());
+        if !matches!(raw.parse::<u16>(), Ok(n) if n != u16::MAX) {
+            return Palette::Invalid(at);
+        }
+        slots += 1;
+    }
+    Palette::Explicit { at, slots }
 }
