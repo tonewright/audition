@@ -1,10 +1,12 @@
 use crate::{
-    Constraint, Counts,
+    ComponentRef, Constraint, Counts,
     Severity::Error,
+    SkipCause,
+    native::export::{Palette, palette},
     report::{Output, Source},
 };
 use serde::{Deserialize, Serialize};
-use stave_doc::{Id, Shape, Tree};
+use stave_doc::Tree;
 use stave_intent::Intent;
 use stave_records::Export;
 use std::collections::{BTreeMap, BTreeSet};
@@ -277,71 +279,56 @@ pub(crate) fn palettes(
     for mesh in &export.meshes {
         let name = tree.key(mesh.table);
         let facts = target.and_then(|t| t.meshes.get(name));
-        let mut seen = BTreeSet::new();
+        let mut declarations = BTreeMap::new();
         for part in &mesh.components {
-            let at = part.table;
-            if !seen.insert(part.number) {
-                out.add(
-                    src.at(tree.key_span(at)),
+            let number = part.number;
+            let component = || ComponentRef {
+                mesh: name.to_owned(),
+                number,
+            };
+            let first = *declarations.entry(number).or_insert(part.table);
+            if first != part.table {
+                let finding = out.add(
+                    src.at(tree.key_span(part.table)),
                     "EXPORT003",
                     Error,
-                    format!(
-                        "Duplicate component number {} in mesh {name:?}.",
-                        part.number
-                    ),
+                    format!("Duplicate component number {number} in mesh {name:?}."),
                 );
+                finding.component = Some(component());
+                finding.related.push(src.at(tree.key_span(first)));
             }
-            let required = facts.and_then(|f| f.minimum_bones.get(&part.number.to_string()));
-            let Some(list) = tree.get(at, "bones") else {
-                if required.is_some() {
-                    out.skip(
-                        "palette",
-                        format!(
-                            "Mesh {name:?}, component {} uses an implicit mapping.",
-                            part.number
-                        ),
+            let required = facts
+                .and_then(|f| f.minimum_bones.get(&number.to_string()))
+                .copied();
+            match (palette(tree, part), required) {
+                (Palette::Invalid(at), _) => {
+                    out.add(
+                        src.at(at),
+                        "BONE002",
+                        Error,
+                        "Expected a list of decimal bone slots from 0 to 65534.",
                     )
+                    .component = Some(component());
                 }
-                continue;
-            };
-            // The export reserves u16::MAX for an unreadable bone list.
-            let valid = |id: Id| {
-                tree.source()
-                    .get(tree.span(id).from as usize..tree.span(id).to as usize)
-                    .and_then(|s| s.parse::<u16>().ok())
-                    .is_some_and(|n| n != u16::MAX)
-            };
-            if tree.shape(list) != Shape::Array || !tree.children(list).all(valid) {
-                out.add(
-                    src.at(tree.span(list)),
-                    "BONE002",
-                    Error,
-                    "Expected a list of decimal bone slots from 0 to 65534.",
-                );
-                continue;
-            }
-            let Some(&min) = required else {
-                out.skip(
-                    "palette",
-                    format!(
-                        "No minimum list size for mesh {name:?}, component {}.",
-                        part.number
-                    ),
-                );
-                continue;
-            };
-            let count = tree.children(list).count() as u64;
-            if count < u64::from(min) {
-                let message = format!(
-                    "Mesh {name:?}, component {} lists {count} bone slots. The target needs at least {min}.",
-                    part.number
-                );
-                out.add(src.at(tree.span(list)), "BONE003", Error, message)
-                    .counts = Some(Counts {
-                    actual: count,
-                    limit: min.into(),
-                    constraint: Constraint::Minimum,
-                });
+                (Palette::Implicit, Some(_)) => {
+                    out.skip_palette(component(), SkipCause::ImplicitPalette)
+                }
+                (Palette::Explicit { .. }, None) => {
+                    out.skip_palette(component(), SkipCause::MissingPaletteMinimum)
+                }
+                (Palette::Explicit { at, slots }, Some(min)) if slots < u64::from(min) => {
+                    let message = format!(
+                        "Mesh {name:?}, component {number} lists {slots} bone slots. The target needs at least {min}."
+                    );
+                    let finding = out.add(src.at(at), "BONE003", Error, message);
+                    finding.component = Some(component());
+                    finding.counts = Some(Counts {
+                        actual: slots,
+                        limit: min.into(),
+                        constraint: Constraint::Minimum,
+                    });
+                }
+                (Palette::Implicit, None) | (Palette::Explicit { .. }, Some(_)) => {}
             }
         }
     }

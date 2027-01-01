@@ -21,7 +21,8 @@ pub struct Figures {
     pub forms: Vec<FormNames>,
 }
 pub use report::{
-    Category, Constraint, Counts, Finding, Location, Report, Severity, Skipped, Status,
+    Category, ComponentRef, Constraint, Counts, Finding, Location, Report, Severity, SkipCause,
+    Skipped, Status,
 };
 pub use target::{Form, MeshFacts, Resolved, Target};
 

@@ -96,11 +96,24 @@ fn unsupported_exports_cannot_supply_evidence() {
             "Review support for export {version:?}"
         );
         let header = version.map_or_else(String::new, |v| format!("{key}={v}"));
-        let export = format!("{header}\n[mesh.main]\n");
+        let export = format!("# generated\n{header}\n[mesh.main]\n");
         let report = check(super::SIMPLE, Some(&export));
         assert_eq!(report.status(), Status::Failed, "{header}");
         assert_eq!(codes(&report), ["EXPORT001"]);
-        assert_eq!(report.findings()[0].location.file, EXPORT);
+        let finding = &report.findings()[0];
+        let location = &finding.location;
+        assert_eq!(location.file, EXPORT);
+        match version {
+            Some(value) => {
+                assert!(finding.message.starts_with("Unsupported export version."));
+                assert_eq!(location.line, 2);
+                assert_eq!(&export[location.start..location.end], value.to_string());
+            }
+            None => {
+                assert!(finding.message.starts_with("Missing export version."));
+                assert_eq!((location.start, location.end), (0, 0));
+            }
+        }
         assert!(report.fingerprint().is_none());
         assert!(report.skipped().iter().any(|s| s.check == "export"));
     }

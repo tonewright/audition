@@ -2,6 +2,8 @@
 mod headers;
 #[path = "native/formats.rs"]
 mod formats;
+#[path = "native/palettes.rs"]
+mod palettes;
 
 use audition::{
     Checker, DESCRIPTION, EXPORT, Files, Report, Severity, Status, Target, fingerprint,
@@ -215,17 +217,6 @@ fn missing_empty_and_inaccessible_assets_are_distinct() {
                 Status::Failed
             }
         );
-    }
-}
-
-#[test]
-fn reject_reserved_slots_and_wrong_types() {
-    for value in ["[65535]", "[-1]", "[2.0]", "[1,'2']", "1"] {
-        let r = check(
-            SIMPLE,
-            Some(&format!("{MAIN}[mesh.main.component.1]\nbones={value}")),
-        );
-        assert_eq!(codes(&r), ["BONE002"], "{value}");
     }
 }
 
