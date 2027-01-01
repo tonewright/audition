@@ -152,7 +152,12 @@ error. Use the codes and structured fields for automation. Messages can change.
   Equal offsets mark a point. A file problem can include a normalized `path`
   and additional locations in `related`. The path is mod-relative unless
   `library_relative` is true.
-- Each entry in `skipped` has a `check` and a `reason`.
+- Each entry in `skipped` has a `check` and a `reason`. Palette checks also
+  supply `cause` (`missing_palette_minimum` or `implicit_palette`).
+- Palette skips and findings `EXPORT003`, `BONE002` and `BONE003` carry
+  `component` with the export mesh name (`mesh`) and component `number`.
+  Match both fields. Treat absent context and unknown causes as unclassified.
+  Display messages as text without parsing them.
 
 Readers should accept additional fields. Changing the meaning of an existing
 field or diagnostic requires a new schema version or diagnostic code.

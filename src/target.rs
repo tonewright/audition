@@ -279,6 +279,10 @@ pub(crate) fn palettes(
         let facts = target.and_then(|t| t.meshes.get(name));
         let mut seen = BTreeSet::new();
         for part in &mesh.components {
+            let component = || crate::ComponentRef {
+                mesh: name.to_owned(),
+                number: part.number,
+            };
             let at = part.table;
             if !seen.insert(part.number) {
                 out.add(
@@ -289,13 +293,15 @@ pub(crate) fn palettes(
                         "Duplicate component number {} in mesh {name:?}.",
                         part.number
                     ),
-                );
+                )
+                .component = Some(component());
             }
             let required = facts.and_then(|f| f.minimum_bones.get(&part.number.to_string()));
             let Some(list) = tree.get(at, "bones") else {
                 if required.is_some() {
-                    out.skip(
-                        "palette",
+                    out.skip_palette(
+                        component(),
+                        crate::SkipCause::ImplicitPalette,
                         format!(
                             "Mesh {name:?}, component {} uses an implicit mapping.",
                             part.number
@@ -317,12 +323,14 @@ pub(crate) fn palettes(
                     "BONE002",
                     Error,
                     "Expected a list of decimal bone slots from 0 to 65534.",
-                );
+                )
+                .component = Some(component());
                 continue;
             }
             let Some(&min) = required else {
-                out.skip(
-                    "palette",
+                out.skip_palette(
+                    component(),
+                    crate::SkipCause::MissingPaletteMinimum,
                     format!(
                         "No minimum list size for mesh {name:?}, component {}.",
                         part.number
@@ -336,8 +344,9 @@ pub(crate) fn palettes(
                     "Mesh {name:?}, component {} lists {count} bone slots. The target needs at least {min}.",
                     part.number
                 );
-                out.add(src.at(tree.span(list)), "BONE003", Error, message)
-                    .counts = Some(Counts {
+                let finding = out.add(src.at(tree.span(list)), "BONE003", Error, message);
+                finding.component = Some(component());
+                finding.counts = Some(Counts {
                     actual: count,
                     limit: min.into(),
                     constraint: Constraint::Minimum,
