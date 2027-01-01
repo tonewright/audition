@@ -74,6 +74,8 @@ macro_rules! case {
 mod declarations;
 #[path = "bindings/preflight.rs"]
 mod preflight;
+#[path = "bindings/scene.rs"]
+mod scene;
 
 use audition::native::{input::Scope, selection::Index, shader};
 use stave_intent::Intent;

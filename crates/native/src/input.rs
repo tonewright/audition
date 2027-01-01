@@ -1,5 +1,9 @@
 //! Native input bindings. A bare picture and a path always have different identities.
+mod register;
 use crate::references::Issue;
+pub(crate) use register::{Key, compute_output, compute_texture, key};
+use register::{Stage, register_value};
+pub use register::{parameter, parameter_row, same_slot};
 use stave_doc::{Id, Shape};
 use stave_intent::Intent;
 use std::collections::BTreeSet;
@@ -16,6 +20,10 @@ pub enum Scope {
 pub enum Value {
     File(String),
     Typed(String, dxgi_family::Element),
+    /// A file read as a structured buffer, by its bytes an element.
+    Structured(String, u32),
+    /// The lit scene, which only a layer drawn after it reads.
+    Scene(Scene),
     Picture(String),
     Off,
     Worn(String),
@@ -23,101 +31,18 @@ pub enum Value {
     Word(String, Option<String>),
 }
 
+/// What of the lit scene a register reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scene {
+    Colour,
+    Depth,
+}
+
+/// The most bytes an element of a structured buffer takes, D3D12's own limit.
+const STRIDE_MOST: i64 = 2048;
+
 /// Worn material roles occupy the first 64 pixel textures.
 pub const WORN_LIMIT: u32 = 64;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Stage {
-    Vertex,
-    Pixel,
-    Geometry,
-    Compute,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Key {
-    Slot(Stage, bool, u32),
-    Parameter(u8, u32),
-    Output(u32),
-}
-fn number(s: &str) -> Option<u32> {
-    if !s.as_bytes().first()?.is_ascii_digit() {
-        return None;
-    }
-    s.parse().ok()
-}
-pub(crate) fn key(name: &str) -> Option<Key> {
-    let lower = stave_condition::folded(name);
-    if let Some((stage, slot)) = lower.split_once('-') {
-        let stage = match stage {
-            "vs" => Stage::Vertex,
-            "ps" => Stage::Pixel,
-            "gs" => Stage::Geometry,
-            "cs" => Stage::Compute,
-            _ => return None,
-        };
-        // D3D11 exposes 128 shader resources, 14 application constant buffers
-        // and 64 compute output slots. An output is never a readable input.
-        const TEXTURES: u32 = 128;
-        const CONSTANTS: u32 = 14;
-        const OUTPUTS: u32 = 64;
-        if stage == Stage::Compute
-            && let Some(n) = slot.strip_prefix('u')
-        {
-            return number(n).filter(|&i| i < OUTPUTS).map(Key::Output);
-        }
-        let (buffer, index) = if let Some(n) = slot.strip_prefix("cb") {
-            (true, n)
-        } else {
-            (false, slot.strip_prefix('t')?)
-        };
-        let limit = if buffer { CONSTANTS } else { TEXTURES };
-        return number(index)
-            .filter(|&i| i < limit)
-            .map(|i| Key::Slot(stage, buffer, i));
-    }
-    let &channel = lower.as_bytes().first()?;
-    if !matches!(channel, b'x' | b'y' | b'z' | b'w') {
-        return None;
-    }
-    Some(Key::Parameter(
-        channel,
-        if lower.len() == 1 {
-            0
-        } else {
-            number(&lower[1..])?
-        },
-    ))
-}
-
-pub(crate) fn compute_texture(name: &str) -> bool {
-    matches!(key(name), Some(Key::Slot(Stage::Compute, false, _)))
-}
-pub(crate) fn compute_output(name: &str) -> bool {
-    matches!(key(name), Some(Key::Output(_)))
-}
-
-fn register_value(name: &str) -> Value {
-    // Normalize only typed registers. A game's word may be case-sensitive.
-    let lower = name.to_ascii_lowercase();
-    let prefix = lower.trim_end_matches(|c: char| c.is_ascii_digit());
-    let digits = lower[prefix.len()..].trim_start_matches('0');
-    let index = if digits.is_empty() { "0" } else { digits };
-    Value::Register(format!("{prefix}{index}"))
-}
-
-pub fn same_slot(left: &str, right: &str) -> bool {
-    key(left).is_some_and(|k| Some(k) == key(right))
-}
-
-pub fn parameter_row(name: &str) -> Option<u32> {
-    match key(name)? {
-        Key::Parameter(_, row) => Some(row),
-        _ => None,
-    }
-}
-pub fn parameter(name: &str) -> bool {
-    parameter_row(name).is_some()
-}
 
 impl Scope {
     pub fn render(into: bool) -> Self {
@@ -319,6 +244,54 @@ pub fn read(it: &Intent<'_>, scope: Scope, register: &str, at: Id) -> Result<Val
             })?;
         return Ok(Value::Typed(path(it, file, scope.local())?, format));
     }
+    if !buffer && !scope.local() && t.get(at, "format").is_some() && t.get(at, "stride").is_some() {
+        return Err(fail(
+            at,
+            format!(
+                "`inputs.{register}` states `format` and `stride`: keep `format` for a typed buffer or `stride` for a structured one"
+            ),
+        ));
+    }
+    if t.is_table(at)
+        && t.len(at) == 2
+        && !buffer
+        && !scope.local()
+        && let (Some(file), Some(stride)) = (t.get(at, "file"), t.get(at, "stride"))
+    {
+        let bytes = it
+            .integer(stride)
+            .filter(|n| (1..=STRIDE_MOST).contains(n) && n % 4 == 0)
+            .ok_or_else(|| {
+                fail(
+                    stride,
+                    format!(
+                        "{} is no stride of a structured buffer: a multiple of 4 up to {STRIDE_MOST}",
+                        it.text(stride)
+                    ),
+                )
+            })?;
+        return Ok(Value::Structured(
+            path(it, file, scope.local())?,
+            bytes as u32,
+        ));
+    }
+    if scope == Scope::Material
+        && !buffer
+        && t.len(at) == 1
+        && let Some(id) = t.get(at, "scene")
+    {
+        return match it.string(id).as_deref() {
+            Some("colour") => Ok(Value::Scene(Scene::Colour)),
+            Some("depth") => Ok(Value::Scene(Scene::Depth)),
+            _ => Err(fail(
+                id,
+                format!(
+                    "{} is nothing of the scene a shader reads: `\"colour\"` or `\"depth\"`",
+                    it.text(id)
+                ),
+            )),
+        };
+    }
     if matches!(scope, Scope::Replacement | Scope::Composition) {
         let why = if t.get(at, "worn").is_some() {
             "names a sheet worn in a role: a render reads the part's own sheet where it leaves the register out"
@@ -374,11 +347,19 @@ pub fn read(it: &Intent<'_>, scope: Scope, register: &str, at: Id) -> Result<Val
             }
         }
     }
+    let game = match (buffer, scope) {
+        (true, _) => "and `{ game = \"<register>\" }`",
+        (_, Scope::Pass) => "`{ game = \"<word>\" }`",
+        _ => "`{ game = \"<word>\", part = \"<part>\" }`, `{ scene = \"colour\" }`",
+    };
+    let rest = if buffer {
+        ""
+    } else {
+        ", `{ worn = \"<role>\" }`, `{ file = \"<file>\", format = \"<format>\" }` and `{ file = \"<file>\", stride = <bytes> }`"
+    };
     Err(fail(
         at,
-        format!(
-            "`inputs.{register}` is none of a file, `false`, `{{ game = \"<register>\" }}` at a constant buffer, `{{ game = \"<word>\", part = \"<part>\" }}`, `{{ worn = \"<role>\" }}` and `{{ file = \"<file>\", format = \"<format>\" }}` at a texture, or rows of them"
-        ),
+        format!("`inputs.{register}` is none of a file, `false`, {game}{rest}, or rows of them"),
     ))
 }
 

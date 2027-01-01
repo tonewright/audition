@@ -8,11 +8,20 @@ pub struct Geometry {
     pub vertices: u32,
     pub instances: u32,
     pub strip: bool,
+    /// Drawn once over the lit scene, not in its part's colour pass.
+    pub scene: bool,
 }
 
 /// Omitted vertices place the layer over existing runs.
 pub fn geometry(it: &Intent<'_>, layer: &Layer) -> Result<Option<Geometry>, (Id, String)> {
     if layer.vertices.is_none() {
+        if let Some(at) = layer.after {
+            return Err((
+                at,
+                "`after` needs `vertices`: without them a layer lies over its part's own triangles"
+                    .into(),
+            ));
+        }
         if let Some(at) = layer.topology.or(layer.instances) {
             return Err((
                 at,
@@ -26,11 +35,26 @@ pub fn geometry(it: &Intent<'_>, layer: &Layer) -> Result<Option<Geometry>, (Id,
     let vertices = render::count(it, layer.vertices, None, &mut fault);
     let strip = render::strip(it, layer.topology, &mut fault);
     let instances = render::count(it, layer.instances, Some(1), &mut fault);
-    match (vertices, strip, instances) {
-        (Some(vertices), Some(strip), Some(instances)) => Ok(Some(Geometry {
+    let scene = match layer.after {
+        None => Some(false),
+        Some(at) if it.string(at).as_deref() == Some("scene") => Some(true),
+        Some(at) => {
+            fault(
+                at,
+                format!(
+                    "`after` is {}, where only `\"scene\"` is read: leave `after` out to draw the layer beside its part",
+                    it.text(at)
+                ),
+            );
+            None
+        }
+    };
+    match (vertices, strip, instances, scene) {
+        (Some(vertices), Some(strip), Some(instances), Some(scene)) => Ok(Some(Geometry {
             vertices,
             strip,
             instances,
+            scene,
         })),
         _ => Err(why.expect("invalid count or topology emits a fault")),
     }

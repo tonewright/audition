@@ -311,6 +311,7 @@ pub mod references;
 pub mod placement;
 pub mod render;
 pub mod resources;
+pub mod scene;
 pub mod selection;
 pub mod shader;
 pub mod tear;
