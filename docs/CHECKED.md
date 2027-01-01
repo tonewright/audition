@@ -18,7 +18,7 @@ same report contains errors.
 | Parts | Mesh selection, replacement ownership and conflicts between underlayers and exported meshes |
 | Materials | Built-in names, missing references, inheritance cycles and unused declarations |
 | Render and compute | Texture dimensions, buffer rows, formats, pass groups, render modes, output names and missing or conflicting writers |
-| Shaders | Stage selection, typed inputs, parameter sources and conflicting conditional rows |
+| Shaders | Stage selection, typed and structured inputs, the scene as an input, parameter sources and conflicting conditional rows |
 | Effects | Layer, finish and tear selectors, finish sliders, tear dimensions and scatter settings |
 | Appearance | Opacity, gradients, outlines, shadows, color spaces and card metadata |
 | Files | Declared buffers, sources, textures, wear assignments, pass inputs, resource initializers, remaps and shape data |
@@ -65,9 +65,16 @@ to one visible part or piece. A run needs a pair of unsigned indices, a known
 source if specified, and compatible option and piece conditions. Removed
 components do not count. `LAYER001`
 covers geometry, material sharing and blend conflicts. A layer that generates
-vertices needs a whole part and its own material. Finishes and tears can span several. Without the component
-inventory, target resolution is incomplete. `FINISH001` and `TEAR001` can still
-identify an undeclared slider or invalid tear geometry.
+vertices needs a whole part and its own material. Finishes and tears can span
+several. Without the component inventory, target resolution is incomplete.
+`FINISH001` and `TEAR001` can still identify an undeclared slider or invalid
+tear geometry.
+
+Only a layer drawn `after = "scene"` can wear a material that reads the lit
+scene. It writes no depth, and a layer drawn beside its part needs a material of
+its own. `LAYER001` also names a part, piece, rule, choice or exported run that
+wears such a material. The material's `like` parents count. Exported runs need
+the component inventory. Every other case is checked from the description alone.
 
 ## Draw ranges
 

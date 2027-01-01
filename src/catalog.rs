@@ -188,7 +188,9 @@ impl Catalog {
         let mut inventory = native::placement::Inventory::default();
         let mut owners = Vec::new();
         let mut triangles = Vec::new();
-        let wearing = !requests.is_empty() || it.layers.iter().any(|l| l.vertices.is_some());
+        let wearing = !requests.is_empty()
+            || it.layers.iter().any(|l| l.vertices.is_some())
+            || native::scene::stated(it);
         let overrides = wearing.then(|| materials::Overrides::read(it));
         let mut fallback = BTreeMap::new();
         if wearing {
@@ -331,9 +333,7 @@ impl Catalog {
                             if !requests.is_empty() {
                                 slots.wear(mesh, mat);
                             }
-                            if placement {
-                                inventory.worn.insert(mat.to_owned());
-                            }
+                            inventory.worn.insert(mat.to_owned());
                         }
                     }
                     if eligible {

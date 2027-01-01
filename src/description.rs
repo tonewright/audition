@@ -15,6 +15,7 @@ fn expectation(expected: &Expected) -> String {
         Expected::Constant(value) => format!("Expected {value}."),
         Expected::Among(values) => format!("Choose one of {values}."),
         Expected::Pattern(pattern) => format!("Expected a value matching {pattern}."),
+        Expected::Bound("multipleOf", v) => format!("Use a multiple of {v}."),
         Expected::Bound(kind, v) => format!("The {kind} is {v}."),
         Expected::Alternative(_, _) => "Value does not match an accepted form.".into(),
     }

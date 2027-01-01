@@ -1,5 +1,8 @@
 //! Resolve declarations and follow material dependencies from actual uses.
-use crate::references::{Issue, Level, wears};
+use crate::{
+    references::{Issue, Level, wears},
+    scene::{self, Wears},
+};
 use stave_doc::{Id, toml_key};
 use stave_intent::Intent;
 use std::collections::{BTreeMap, BTreeSet};
@@ -189,6 +192,7 @@ pub fn check(
             ));
         }
     }
+    let reading = scene::reading(it, materials);
     let mut suggested = BTreeMap::new();
     let mut visit = |table: Id, at: Id, role: Role, label: &dyn Fn() -> String| {
         let Some(name) = it.string(at) else { return };
@@ -196,8 +200,22 @@ pub fn check(
             if role == Role::Layer {
                 layers.insert(table, key.clone());
             }
-            if matches!(role, Role::Wear | Role::Layer) {
+            if matches!(role, Role::Wear | Role::Sheets | Role::Layer) {
                 pending.push(key.as_str())
+            }
+            if role == Role::Wear
+                && let Err(why) = scene::wear(
+                    key,
+                    false,
+                    Wears {
+                        reads_scene: reading.contains(key.as_str()),
+                        ..Wears::default()
+                    },
+                )
+            {
+                let mut issue = Issue::new(it, table, "LAYER001", format!("{} {why}", label()));
+                issue.span = t.span(at);
+                issues.push(issue);
             }
             return;
         }
@@ -215,7 +233,11 @@ pub fn check(
             it,
             table,
             "REF003",
-            format!("{} `{name}`, and no material is called that", label()),
+            format!(
+                "{} {} `{name}`, and no material is called that",
+                label(),
+                role.verb()
+            ),
         );
         issue.span = t.span(at);
         if export.is_none() && !local_only {
@@ -249,35 +271,30 @@ pub fn check(
     {
         if let Some(at) = id {
             visit(table, at, Role::Wear, &|| {
-                format!("[{kind}.{}] wears", it.key(table))
+                format!("[{kind}.{}]", it.key(table))
             });
         }
     }
     for layer in &it.layers {
         if let Some(at) = layer.material {
             visit(layer.table, at, Role::Layer, &|| {
-                format!("[layer.{}] needs a local material", it.key(layer.table))
+                format!("[layer.{}]", it.key(layer.table))
             });
         }
     }
     for (node, by) in wears(it, active) {
-        visit(
-            node,
-            t.get(node, "over").unwrap_or(node),
-            Role::Wear,
-            &|| format!("{by} wears"),
-        );
+        let (at, role) = match t.get(node, "over") {
+            Some(over) => (over, Role::Sheets),
+            None => (node, Role::Wear),
+        };
+        visit(node, at, role, &|| by.to_string());
     }
     for (name, m) in materials {
         if let Some(at) = t.get(m.table, "over") {
-            visit(m.table, at, Role::Over, &|| {
-                format!("[material.{name}] is over")
-            })
+            visit(m.table, at, Role::Over, &|| format!("[material.{name}]"))
         }
         if let Some(at) = t.get(m.table, "like") {
-            visit(m.table, at, Role::Like, &|| {
-                format!("[material.{name}] is like")
-            })
+            visit(m.table, at, Role::Like, &|| format!("[material.{name}]"))
         }
     }
     if export.is_none() {
@@ -306,12 +323,24 @@ pub fn check(
     layers
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 enum Role {
     Layer,
     Wear,
+    /// Sheets laid over the material's own: its shader is not worn.
+    Sheets,
     Like,
     Over,
+}
+impl Role {
+    fn verb(self) -> &'static str {
+        match self {
+            Self::Layer => "needs a local material",
+            Self::Wear | Self::Sheets => "wears",
+            Self::Like => "is like",
+            Self::Over => "is over",
+        }
+    }
 }
 
 /// Resolve piece overrides before the run's export and the component's fallback.

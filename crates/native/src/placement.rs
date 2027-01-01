@@ -1,5 +1,6 @@
 //! Match selectors against the inventory available to the reader.
 use crate::references::{Issue, Level};
+use crate::scene::{self, Wears};
 use crate::{layer, selection::Index};
 use stave_doc::{Id, Shape};
 use stave_intent::Intent;
@@ -88,7 +89,9 @@ pub fn check(
     let t = &it.tree;
     let mut incomplete = false;
     let mut used = BTreeSet::new();
+    let mut wears = BTreeMap::new();
     if !it.layers.is_empty() {
+        wears = scene::worn(it, materials);
         let blended = crate::materials::blends(it, materials);
         for l in &it.layers {
             if let Some(material) = l.material.and_then(|id| it.string(id)) {
@@ -104,6 +107,30 @@ pub fn check(
                         issues.push(issue);
                     }
                 }
+            }
+        }
+    }
+    if let Some(inv) = inventory
+        && !inv.worn.is_empty()
+    {
+        // A part or piece that names the material is reported where it does.
+        let parts = it.components.iter().filter_map(|p| p.material);
+        let stated = parts.chain(it.pieces.iter().filter_map(|p| p.material));
+        let stated: BTreeSet<_> = stated.filter_map(|id| it.string(id)).collect();
+        for name in scene::reading(it, materials) {
+            if inv.worn.contains(name)
+                && !stated.contains(name)
+                && let Err(why) = scene::wear(
+                    name,
+                    false,
+                    Wears {
+                        reads_scene: true,
+                        ..Wears::default()
+                    },
+                )
+            {
+                let why = format!("An exported run {why}");
+                issues.push(Issue::new(it, materials[name].table, "LAYER001", why));
             }
         }
     }
@@ -132,6 +159,23 @@ pub fn check(
             issue.span = t.span(id);
             issues.push(issue);
             continue;
+        }
+        if let Kind::Layer(l) = kind
+            && let Some(at) = l.material
+            && let Some(material) = it.string(at)
+            && let Some(&worn) = wears.get(material.as_ref())
+        {
+            let worn = Wears {
+                at_both: worn.at_both && l.vertices.is_some(),
+                ..worn
+            };
+            if let Err(why) = scene::wear(&material, l.after.is_some(), worn) {
+                let why = format!("[layer.{}] {why}", it.key(table));
+                let mut issue = Issue::new(it, at, "LAYER001", why);
+                issue.span = t.span(at);
+                issues.push(issue);
+                continue;
+            }
         }
         if matches!(kind, Kind::Finish) {
             for key in ["strength", "mirror"] {

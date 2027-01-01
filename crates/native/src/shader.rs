@@ -1,6 +1,7 @@
 //! Native shader stage selection and conditional parameter values.
 mod destination;
 pub mod game;
+mod parameter;
 pub mod sites;
 use crate::{
     input::{self, Scope, Value},
@@ -12,42 +13,8 @@ use tacet::{Condition, Rows};
 
 pub type Fault<'f> = dyn FnMut(Id, String) + 'f;
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum Parameter {
-    Number(f64),
-    Switch(String),
-    Time(f64),
-    Width,
-    Height,
-}
-
-pub fn parameter(
-    it: &Intent<'_>,
-    at: Id,
-    switch: impl Fn(&str) -> Option<String>,
-) -> Result<Parameter, String> {
-    let t = &it.tree;
-    let value = match t.shape(at) {
-        Shape::Integer | Shape::Float => t.float(at).map(Parameter::Number),
-        Shape::String => t.string(at).and_then(|s| switch(&s)).map(Parameter::Switch),
-        Shape::Table if t.len(at) == 1 => match (t.get(at, "time"), t.get(at, "screen")) {
-            (Some(id), _) => t.float(id).map(Parameter::Time),
-            (_, Some(id)) => match t.string(id).as_deref() {
-                Some("width") => Some(Parameter::Width),
-                Some("height") => Some(Parameter::Height),
-                _ => None,
-            },
-            _ => None,
-        },
-        _ => None,
-    };
-    value.ok_or_else(||format!(
-        "`{}` is none of a number, a switch, `{{ time = <scale> }}` and `{{ screen = \"width\" }}`",
-        it.text(at)
-    ))
-}
-
 pub use destination::rows;
+pub use parameter::{Moving, Parameter, parameter};
 
 /// A single file supplies vertex and pixel stages. A stage table can explicitly
 /// disable inheritance only when a file remains.
@@ -197,7 +164,7 @@ pub struct Bindings {
     pub parts: Vec<Part>,
 }
 
-/// Row count in the native format 98 shader profile when no target overrides it.
+/// Row count in the native shader profile when no target overrides it.
 pub const NATIVE_PARAMETER_ROWS: usize = 256;
 
 pub struct Table {
@@ -276,7 +243,7 @@ fn collect(
                         .map_err(|e| invalid.push((e.at, e.code, e.message)))
                         .ok()?;
                     match &held {
-                        Value::File(path) | Value::Typed(path, _) => {
+                        Value::File(path) | Value::Typed(path, _) | Value::Structured(path, _) => {
                             file(t.get(id, "file").unwrap_or(id), path)
                         }
                         Value::Picture(name) if scope == Scope::Pass => {

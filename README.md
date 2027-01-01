@@ -108,7 +108,7 @@ compatibility with the target you supply.
 
 | File | Supported header |
 | --- | --- |
-| `overtone.mod.toml` | `format = 98` |
+| `overtone.mod.toml` | `format = 99` |
 | `.overtone/export.toml` | `export = 36` |
 
 See [validation coverage](docs/CHECKED.md) for the rules and the evidence each
